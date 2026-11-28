@@ -139,7 +139,15 @@ export function StockManager({
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {stocks.map((s) => {
+        {[...stocks]
+          .sort((a, b) => {
+            const da = diagnostics[a.ticker];
+            const db = diagnostics[b.ticker];
+            const sa = da && da !== "loading" ? da.total : -1;
+            const sb = db && db !== "loading" ? db.total : -1;
+            return sb - sa;
+          })
+          .map((s) => {
           const d = diagnostics[s.ticker];
           const isSelected = selectedTicker === s.ticker;
           const score = d && d !== "loading" ? d.total : null;
