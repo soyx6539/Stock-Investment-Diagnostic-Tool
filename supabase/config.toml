@@ -1,0 +1,4 @@
+project_id = "stock-timing-diagnostic"
+
+[functions.stock-diagnostic]
+verify_jwt = false
