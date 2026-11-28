@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, X, Loader2 } from "lucide-react";
 import { supabase, type StockRow } from "@/lib/supabase";
 
@@ -22,6 +22,11 @@ export function StockManager({
   const [baseIndex, setBaseIndex] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tickerRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (adding) tickerRef.current?.focus();
+  }, [adding]);
 
   const handleAdd = async () => {
     setError(null);
@@ -73,6 +78,7 @@ export function StockManager({
         <div className="mb-3 rounded-lg border border-slate-700 bg-slate-900/60 p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <input
+              ref={tickerRef}
               placeholder="티커 (예: TQQQ)"
               value={ticker}
               onChange={(e) => setTicker(e.target.value)}
