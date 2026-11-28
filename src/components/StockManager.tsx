@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, X, Loader2 } from "lucide-react";
-import { supabase, type StockRow } from "@/lib/supabase";
+import { Plus, X, Loader2, ChevronRight } from "lucide-react";
+import {
+  supabase,
+  getBand,
+  type StockRow,
+  type DiagnosticResult,
+} from "@/lib/supabase";
+import { MiniGauge } from "@/components/MiniGauge";
 
 interface Props {
   stocks: StockRow[];
   selectedTicker: string;
   onSelect: (ticker: string) => void;
   onChanged: () => void;
+  diagnostics: Record<string, DiagnosticResult | "loading" | undefined>;
 }
 
 export function StockManager({
@@ -14,6 +21,7 @@ export function StockManager({
   selectedTicker,
   onSelect,
   onChanged,
+  diagnostics,
 }: Props) {
   const [adding, setAdding] = useState(false);
   const [ticker, setTicker] = useState("");
@@ -45,7 +53,9 @@ export function StockManager({
     });
     setSaving(false);
     if (e) {
-      setError(e.message.includes("duplicate") ? "이미 등록된 티커입니다." : e.message);
+      setError(
+        e.message.includes("duplicate") ? "이미 등록된 티커입니다." : e.message
+      );
       return;
     }
     setTicker("");
@@ -128,38 +138,84 @@ export function StockManager({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {stocks.map((s) => (
-          <div
-            key={s.id}
-            className={`group flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition cursor-pointer ${
-              selectedTicker === s.ticker
-                ? "border-sky-500 bg-sky-500/15 text-sky-300"
-                : "border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600"
-            }`}
-            onClick={() => onSelect(s.ticker)}
-          >
-            <span className="font-medium">{s.ticker}</span>
-            {s.is_leverage && (
-              <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400">
-                {s.base_index}
-              </span>
-            )}
-            {s.ticker !== "SOXL" && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDelete(s.id);
-                }}
-                className="opacity-0 group-hover:opacity-100 transition text-slate-500 hover:text-rose-400"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {stocks.map((s) => {
+          const d = diagnostics[s.ticker];
+          const isSelected = selectedTicker === s.ticker;
+          const score = d && d !== "loading" ? d.total : null;
+          const band = score != null ? getBand(score) : null;
+          return (
+            <div
+              key={s.id}
+              onClick={() => onSelect(s.ticker)}
+              className={`group relative cursor-pointer rounded-lg border p-3 transition ${
+                isSelected
+                  ? "border-sky-500 bg-sky-500/10"
+                  : "border-slate-700 bg-slate-900/40 hover:border-slate-600"
+              }`}
+            >
+              <div className="flex items-start justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-white">{s.ticker}</span>
+                    {s.is_leverage && (
+                      <span className="rounded bg-slate-700 px-1 py-0.5 text-[10px] text-slate-400">
+                        {s.base_index}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 truncate text-xs text-slate-400">
+                    {s.name}
+                  </div>
+                </div>
+                {s.ticker !== "SOXL" && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(s.id);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 transition text-slate-500 hover:text-rose-400 ml-2"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                {d === "loading" ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    진단 중...
+                  </div>
+                ) : score != null && band ? (
+                  <>
+                    <MiniGauge score={score} />
+                    <div className="flex flex-col items-end">
+                      <span className={`text-sm font-semibold ${band.color}`}>
+                        {band.label}
+                      </span>
+                      {d && d.metrics.price != null && (
+                        <span className="text-xs text-slate-400 tabular-nums">
+                          ${d.metrics.price.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <span className="text-xs text-slate-500">점수 대기 중</span>
+                )}
+                <ChevronRight
+                  className={`h-4 w-4 transition ${
+                    isSelected ? "text-sky-400" : "text-slate-600 group-hover:text-slate-400"
+                  }`}
+                />
+              </div>
+            </div>
+          );
+        })}
         {stocks.length === 0 && (
-          <p className="text-sm text-slate-500">등록된 종목이 없습니다.</p>
+          <p className="col-span-full text-sm text-slate-500 py-2 text-center">
+            등록된 종목이 없습니다.
+          </p>
         )}
       </div>
     </div>

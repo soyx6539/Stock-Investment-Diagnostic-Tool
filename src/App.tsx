@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Loader2, AlertCircle, TrendingUp } from "lucide-react";
+import { RefreshCw, Loader2, AlertCircle, TrendingUp, ArrowLeft } from "lucide-react";
 import {
   supabase,
   EDGE_FUNCTION_URL,
@@ -13,12 +13,14 @@ import { StockManager } from "@/components/StockManager";
 import { HistoryChart } from "@/components/HistoryChart";
 import { HistoryTable } from "@/components/HistoryTable";
 
+type DiagMap = Record<string, DiagnosticResult | "loading" | undefined>;
+
 function App() {
   const [stocks, setStocks] = useState<StockRow[]>([]);
   const [selectedTicker, setSelectedTicker] = useState<string>("");
-  const [diagnostic, setDiagnostic] = useState<DiagnosticResult | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagMap>({});
   const [history, setHistory] = useState<ScoreHistoryRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadStocks = useCallback(async () => {
@@ -31,72 +33,111 @@ function App() {
       return;
     }
     setStocks(data ?? []);
-    if (data && data.length > 0 && !selectedTicker) {
-      setSelectedTicker(data[0].ticker);
-    }
-  }, [selectedTicker]);
+  }, []);
 
-  const loadHistory = useCallback(async (ticker: string) => {
-    const { data } = await supabase
-      .from("score_history")
-      .select(
-        "id, stock_id, score_date, total_score, rsi, mdd, daily_change_pct, vix, price, category_breakdown, created_at"
-      )
-      .eq("stock_id", stocks.find((s) => s.ticker === ticker)?.id ?? "")
-      .order("score_date", { ascending: false })
-      .limit(120);
-    setHistory(data ?? []);
-  }, [stocks]);
-
-  const runDiagnostic = useCallback(
-    async (persist: boolean) => {
-      if (!selectedTicker) return;
-      setLoading(true);
-      setError(null);
-      try {
-        const stock = stocks.find((s) => s.ticker === selectedTicker);
-        const params = new URLSearchParams({
-          ticker: selectedTicker,
-          is_leverage: String(stock?.is_leverage ?? false),
-          base_index: stock?.base_index ?? "",
-          persist: String(persist),
-        });
-        const res = await fetch(`${EDGE_FUNCTION_URL}?${params.toString()}`, {
-          headers: {
-            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            "Content-Type": "application/json",
-          },
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error ?? `진단 실패 (${res.status})`);
-        }
-        const result: DiagnosticResult = await res.json();
-        setDiagnostic(result);
-        if (persist) {
-          await loadHistory(selectedTicker);
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "알 수 없는 오류");
-      } finally {
-        setLoading(false);
+  const fetchDiagnostic = useCallback(
+    async (stock: StockRow, persist: boolean): Promise<DiagnosticResult> => {
+      const params = new URLSearchParams({
+        ticker: stock.ticker,
+        is_leverage: String(stock.is_leverage),
+        base_index: stock.base_index ?? "",
+        persist: String(persist),
+      });
+      const res = await fetch(`${EDGE_FUNCTION_URL}?${params.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          "Content-Type": "application/json",
+        },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `진단 실패 (${res.status})`);
       }
+      return (await res.json()) as DiagnosticResult;
     },
-    [selectedTicker, stocks, loadHistory]
+    []
   );
 
+  const refreshAll = useCallback(async () => {
+    if (stocks.length === 0) return;
+    setRefreshingAll(true);
+    setError(null);
+    setDiagnostics((prev) => {
+      const next: DiagMap = {};
+      for (const s of stocks) next[s.ticker] = prev[s.ticker] ?? "loading";
+      return next;
+    });
+    try {
+      const results = await Promise.allSettled(
+        stocks.map((s) => fetchDiagnostic(s, true))
+      );
+      const next: DiagMap = {};
+      let firstError: string | null = null;
+      results.forEach((r, i) => {
+        const t = stocks[i].ticker;
+        if (r.status === "fulfilled") {
+          next[t] = r.value;
+        } else {
+          next[t] = undefined;
+          if (!firstError) {
+            firstError =
+              r.reason instanceof Error ? r.reason.message : "진단 실패";
+          }
+        }
+      });
+      setDiagnostics(next);
+      if (firstError) setError(firstError);
+      if (selectedTicker) {
+        const stockId = stocks.find((s) => s.ticker === selectedTicker)?.id;
+        if (stockId) {
+          const { data } = await supabase
+            .from("score_history")
+            .select(
+              "id, stock_id, score_date, total_score, rsi, mdd, daily_change_pct, vix, price, category_breakdown, created_at"
+            )
+            .eq("stock_id", stockId)
+            .order("score_date", { ascending: false })
+            .limit(120);
+          setHistory(data ?? []);
+        }
+      }
+    } finally {
+      setRefreshingAll(false);
+    }
+  }, [stocks, fetchDiagnostic, selectedTicker]);
+
+  // Initial: load stocks, then fetch all diagnostics
   useEffect(() => {
     loadStocks();
   }, [loadStocks]);
 
   useEffect(() => {
-    if (selectedTicker) {
-      loadHistory(selectedTicker);
-      runDiagnostic(false);
+    if (stocks.length > 0) {
+      refreshAll();
     }
-  }, [selectedTicker, loadHistory, runDiagnostic]);
+  }, [stocks.length, refreshAll]);
+
+  // Load history when selecting a stock
+  useEffect(() => {
+    if (!selectedTicker) return;
+    const stockId = stocks.find((s) => s.ticker === selectedTicker)?.id;
+    if (!stockId) return;
+    supabase
+      .from("score_history")
+      .select(
+        "id, stock_id, score_date, total_score, rsi, mdd, daily_change_pct, vix, price, category_breakdown, created_at"
+      )
+      .eq("stock_id", stockId)
+      .order("score_date", { ascending: false })
+      .limit(120)
+      .then(({ data }) => setHistory(data ?? []));
+  }, [selectedTicker, stocks]);
 
   const selectedStock = stocks.find((s) => s.ticker === selectedTicker);
+  const diagnostic =
+    selectedTicker && diagnostics[selectedTicker] !== "loading"
+      ? (diagnostics[selectedTicker] as DiagnosticResult | undefined)
+      : undefined;
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100">
@@ -117,11 +158,11 @@ function App() {
             </div>
           </div>
           <button
-            onClick={() => runDiagnostic(true)}
-            disabled={loading || !selectedTicker}
+            onClick={refreshAll}
+            disabled={refreshingAll || stocks.length === 0}
             className="flex items-center gap-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
           >
-            {loading ? (
+            {refreshingAll ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4" />
@@ -132,19 +173,11 @@ function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-5">
-        {/* Stock manager */}
-        <StockManager
-          stocks={stocks}
-          selectedTicker={selectedTicker}
-          onSelect={setSelectedTicker}
-          onChanged={loadStocks}
-        />
-
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
             <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-medium">진단을 불러오지 못했습니다.</p>
+              <p className="font-medium">일부 종목 진단을 불러오지 못했습니다.</p>
               <p className="mt-1 text-rose-300/80">{error}</p>
               <p className="mt-1 text-xs text-rose-300/60">
                 Yahoo Finance API가 일시적으로 차단되었을 수 있습니다. 잠시 후 다시 시도해 보세요.
@@ -153,21 +186,53 @@ function App() {
           </div>
         )}
 
-        {selectedStock && (
+        {/* Stock manager with mini gauges */}
+        <StockManager
+          stocks={stocks}
+          selectedTicker={selectedTicker}
+          onSelect={setSelectedTicker}
+          onChanged={loadStocks}
+          diagnostics={diagnostics}
+        />
+
+        {selectedStock ? (
           <>
+            {/* Back button on mobile / detail header */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setSelectedTicker("")}
+                className="flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                목록으로
+              </button>
+              <div className="flex items-center gap-2 text-sm">
+                <span className="font-semibold text-white">
+                  {selectedStock.ticker}
+                </span>
+                <span className="text-slate-400">{selectedStock.name}</span>
+                {selectedStock.is_leverage && (
+                  <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400">
+                    기초지수: {selectedStock.base_index}
+                  </span>
+                )}
+              </div>
+              {diagnostic && (
+                <span className="ml-auto text-xs text-slate-500">
+                  진단 기준일: {diagnostic.date}
+                </span>
+              )}
+            </div>
+
             {/* Score gauge + summary */}
             <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-6">
               <div className="flex flex-col lg:flex-row items-center gap-6">
                 <div className="flex-shrink-0">
                   {diagnostic ? (
                     <ScoreGauge score={diagnostic.total} />
-                  ) : loading ? (
+                  ) : (
                     <div className="flex h-[150px] items-center justify-center">
                       <Loader2 className="h-8 w-8 animate-spin text-sky-500" />
-                    </div>
-                  ) : (
-                    <div className="flex h-[150px] items-center justify-center text-slate-500 text-sm">
-                      진단 대기 중
                     </div>
                   )}
                 </div>
@@ -204,7 +269,11 @@ function App() {
                         ? `${diagnostic.metrics.mdd.toFixed(1)}%`
                         : "-"
                     }
-                    tone={diagnostic?.metrics.mdd != null && diagnostic.metrics.mdd < -20 ? "warn" : undefined}
+                    tone={
+                      diagnostic?.metrics.mdd != null && diagnostic.metrics.mdd < -20
+                        ? "warn"
+                        : undefined
+                    }
                   />
                   <MetricCard
                     label="전일 대비"
@@ -255,19 +324,6 @@ function App() {
                   />
                 </div>
               </div>
-              <div className="mt-4 flex items-center gap-2 text-xs text-slate-400">
-                <span className="font-medium text-slate-300">
-                  {selectedStock.name}
-                </span>
-                {selectedStock.is_leverage && (
-                  <span className="rounded bg-slate-700 px-1.5 py-0.5">
-                    기초지수: {selectedStock.base_index}
-                  </span>
-                )}
-                {diagnostic && (
-                  <span className="ml-auto">진단 기준일: {diagnostic.date}</span>
-                )}
-              </div>
             </div>
 
             {/* Category breakdown */}
@@ -286,14 +342,16 @@ function App() {
             {/* History table */}
             <HistoryTable history={history} />
           </>
-        )}
-
-        {!selectedTicker && stocks.length === 0 && (
-          <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-12 text-center">
-            <p className="text-slate-400">
-              위에서 <span className="text-sky-400 font-medium">종목 추가</span> 버튼을 눌러 첫 종목을 등록하세요.
-            </p>
-          </div>
+        ) : (
+          stocks.length === 0 && (
+            <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-12 text-center">
+              <p className="text-slate-400">
+                위에서{" "}
+                <span className="text-sky-400 font-medium">종목 추가</span>{" "}
+                버튼을 눌러 첫 종목을 등록하세요.
+              </p>
+            </div>
+          )
         )}
       </main>
 
