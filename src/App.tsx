@@ -186,18 +186,9 @@ function App() {
           </div>
         )}
 
-        {/* Stock manager with mini gauges */}
-        <StockManager
-          stocks={stocks}
-          selectedTicker={selectedTicker}
-          onSelect={setSelectedTicker}
-          onChanged={loadStocks}
-          diagnostics={diagnostics}
-        />
-
         {selectedStock ? (
           <>
-            {/* Back button on mobile / detail header */}
+            {/* Detail view — list is hidden */}
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setSelectedTicker("")}
@@ -343,15 +334,25 @@ function App() {
             <HistoryTable history={history} />
           </>
         ) : (
-          stocks.length === 0 && (
-            <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-12 text-center">
-              <p className="text-slate-400">
-                위에서{" "}
-                <span className="text-sky-400 font-medium">종목 추가</span>{" "}
-                버튼을 눌러 첫 종목을 등록하세요.
-              </p>
-            </div>
-          )
+          <>
+            {/* List view — stock manager with mini gauges */}
+            <StockManager
+              stocks={stocks}
+              selectedTicker={selectedTicker}
+              onSelect={setSelectedTicker}
+              onChanged={loadStocks}
+              diagnostics={diagnostics}
+            />
+            {stocks.length === 0 && (
+              <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-12 text-center">
+                <p className="text-slate-400">
+                  위에서{" "}
+                  <span className="text-sky-400 font-medium">종목 추가</span>{" "}
+                  버튼을 눌러 첫 종목을 등록하세요.
+                </p>
+              </div>
+            )}
+          </>
         )}
       </main>
 
