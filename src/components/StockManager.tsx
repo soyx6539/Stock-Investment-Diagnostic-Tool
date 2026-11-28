@@ -5,7 +5,6 @@ import {
   Loader2,
   ChevronDown,
   ArrowUpRight,
-  Sparkles,
 } from "lucide-react";
 import {
   supabase,
@@ -14,6 +13,8 @@ import {
   type DiagnosticResult,
 } from "@/lib/supabase";
 import { MiniGauge } from "@/components/MiniGauge";
+import { KrStockSearch } from "@/components/KrStockSearch";
+import { krMarketLabel, krSuffix, krTickerOf, type KrStock } from "@/lib/krSearch";
 import {
   KOREAN_TICKER_EXAMPLES,
   formatPrice,
@@ -48,6 +49,10 @@ export function StockManager({
   const [ticker, setTicker] = useState("");
   const [name, setName] = useState("");
   const [suffix, setSuffix] = useState<".KS" | ".KQ">(".KS");
+  /** The candidate picked from the 종목명 list — the form's source of truth in search mode. */
+  const [picked, setPicked] = useState<KrStock | null>(null);
+  /** Korean form mode: search by name (default) or type the code by hand. */
+  const [manual, setManual] = useState(false);
   const [isLeverage, setIsLeverage] = useState(false);
   const [baseIndex, setBaseIndex] = useState("");
   const [saving, setSaving] = useState(false);
@@ -55,8 +60,8 @@ export function StockManager({
   const tickerRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (adding) tickerRef.current?.focus();
-  }, [adding]);
+    if (adding && (manual || !korean)) tickerRef.current?.focus();
+  }, [adding, manual, korean]);
 
   // Switching market closes the add form so its fields never point at the
   // other market's ticker format.
@@ -67,6 +72,8 @@ export function StockManager({
     setName("");
     setBaseIndex("");
     setIsLeverage(false);
+    setPicked(null);
+    setManual(false);
   }, [market]);
 
   const visible = useMemo(
@@ -78,12 +85,16 @@ export function StockManager({
     setError(null);
     const raw = ticker.trim().toUpperCase();
     if (!raw) {
-      setError(korean ? "종목 코드를 입력하세요." : "티커를 입력하세요.");
+      setError(
+        korean
+          ? "종목명을 검색해 목록에서 고르거나, 코드를 직접 입력하세요."
+          : "티커를 입력하세요."
+      );
       return;
     }
     const t = korean ? normalizeKoreanTicker(raw, suffix) : raw;
-    if (korean && !/^\d{6}\.(KS|KQ)$/.test(t)) {
-      setError("6자리 코드(예: 005930) 또는 005930.KS 형식으로 입력하세요.");
+    if (korean && !/^[0-9A-Z]{6}\.(KS|KQ)$/.test(t)) {
+      setError("목록에서 종목을 고르거나 6자리 코드(예: 005930)를 입력하세요.");
       return;
     }
     setSaving(true);
@@ -108,6 +119,7 @@ export function StockManager({
     setName("");
     setIsLeverage(false);
     setBaseIndex("");
+    setPicked(null);
     setAdding(false);
     onChanged();
   };
@@ -117,13 +129,27 @@ export function StockManager({
     onChanged();
   };
 
-  const fillExample = (code: string, s: ".KS" | ".KQ", exampleName: string) => {
-    setAdding(true);
-    setTicker(code);
-    setName(exampleName);
-    setSuffix(s);
+  /** Tapping a search result fills code + name in one go. */
+  const pickStock = (stock: KrStock) => {
+    setPicked(stock);
+    setTicker(krTickerOf(stock.code, stock.market));
+    setSuffix(krSuffix(stock.market));
+    setName(stock.name);
     setError(null);
-    requestAnimationFrame(() => tickerRef.current?.focus());
+  };
+
+  const clearPick = () => {
+    setPicked(null);
+    setTicker("");
+    setName("");
+    setError(null);
+  };
+
+  const fillExample = (code: string, s: ".KS" | ".KQ", exampleName: string) => {
+    const market = s === ".KQ" ? "KQ" : exampleName.includes("KODEX") ? "ETF" : "KS";
+    setAdding(true);
+    setManual(false);
+    pickStock({ code, name: exampleName, market });
   };
 
   const sorted = [...visible].sort((a, b) => {
@@ -163,47 +189,62 @@ export function StockManager({
       {adding && (
         <div className="surface mb-3 space-y-2 p-3">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="flex gap-1.5">
-              <input
-                ref={tickerRef}
-                placeholder={korean ? "종목 코드 (예: 005930)" : "티커 (예: TQQQ)"}
-                inputMode={korean ? "numeric" : "text"}
-                autoCapitalize="characters"
-                value={ticker}
-                onChange={(e) => setTicker(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleAdd();
-                }}
-                className="field min-w-0 flex-1"
+            {korean && !manual ? (
+              <KrStockSearch
+                autoFocus
+                onPick={pickStock}
+                selected={picked}
+                onClear={clearPick}
+                onSubmit={handleAdd}
               />
-              {korean && (
-                <div className="flex flex-shrink-0 gap-1">
-                  {(
-                    [
-                      { key: ".KS", label: "코스피" },
-                      { key: ".KQ", label: "코스닥" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setSuffix(opt.key)}
-                      aria-pressed={suffix === opt.key}
-                      className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
-                        suffix === opt.key
-                          ? "border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-500/15 dark:text-sky-300"
-                          : "border-slate-300 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            ) : (
+              <div className="flex min-w-0 gap-1.5">
+                <input
+                  ref={tickerRef}
+                  placeholder={korean ? "종목 코드 (예: 005930)" : "티커 (예: TQQQ)"}
+                  inputMode={korean ? "numeric" : "text"}
+                  autoCapitalize="characters"
+                  value={ticker}
+                  onChange={(e) => setTicker(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAdd();
+                  }}
+                  className="field min-w-0 flex-1"
+                />
+                {korean && (
+                  <div className="flex flex-shrink-0 gap-1">
+                    {(
+                      [
+                        { key: ".KS", label: "코스피" },
+                        { key: ".KQ", label: "코스닥" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setSuffix(opt.key);
+                          setTicker((t) =>
+                            t.replace(/\.(KS|KQ)$/i, "") + opt.key
+                          );
+                        }}
+                        aria-pressed={suffix === opt.key}
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                          suffix === opt.key
+                            ? "border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-500 dark:bg-sky-500/15 dark:text-sky-300"
+                            : "border-slate-300 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <input
               placeholder={
-                korean ? "표시 이름 (예: 삼성전자 · 선택)" : "표시 이름 (선택)"
+                korean ? "표시 이름 (기본: 종목명)" : "표시 이름 (선택)"
               }
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -211,24 +252,48 @@ export function StockManager({
             />
           </div>
 
-          {korean ? (
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1 font-medium">
-                <Sparkles className="h-3 w-3 text-sky-500" />
-                예시
+          {korean && (
+            <div className="flex flex-col gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>
+                {manual
+                  ? "코드를 직접 입력합니다. 코스피·코스닥을 골라 주세요."
+                  : "이름 1~2자를 치면 후보가 뜨고, 고르면 종목 코드가 자동으로 채워집니다."}
               </span>
-              {KOREAN_TICKER_EXAMPLES.map((ex) => (
-                <button
-                  key={ex.code}
-                  type="button"
-                  onClick={() => fillExample(ex.code, ex.suffix, ex.name)}
-                  className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 tabular-nums text-slate-600 transition hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:border-sky-500/50 dark:hover:text-sky-300"
-                >
-                  {ex.code}{ex.suffix} {ex.name}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setManual((v) => !v);
+                  if (!manual) clearPick();
+                  setError(null);
+                }}
+                className="self-start rounded-md font-medium text-sky-700 underline decoration-dotted underline-offset-2 transition hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+              >
+                {manual ? "종목명으로 검색" : "코드로 직접 입력"}
+              </button>
             </div>
-          ) : (
+          )}
+
+          {korean && picked && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-[11px] text-slate-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-slate-200">
+              <span className="font-semibold">{picked.name}</span>
+              <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                {krTickerOf(picked.code, picked.market)}
+              </span>
+              <span className="rounded border border-sky-200 bg-white px-1 py-px text-[10px] font-medium text-sky-700 dark:border-sky-500/30 dark:bg-slate-900 dark:text-sky-300">
+                {krMarketLabel(picked.market)}
+              </span>
+              <button
+                type="button"
+                onClick={clearPick}
+                aria-label="선택 해제"
+                className="ml-auto rounded p-0.5 text-slate-400 transition hover:bg-white hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
+          {!korean && (
             <p className="text-[11px] text-slate-400 dark:text-slate-500">
               미국 티커는 그대로 입력하세요. (예: SOXL, TQQQ, QQQ)
             </p>
@@ -258,8 +323,10 @@ export function StockManager({
             <button
               type="button"
               onClick={handleAdd}
-              disabled={saving}
-              className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+              disabled={saving || !ticker.trim()}
+              className={`flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-50 ${
+                picked ? "ring-2 ring-sky-300/60 dark:ring-sky-500/40" : ""
+              }`}
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               저장
@@ -401,7 +468,7 @@ export function StockManager({
           </p>
           <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
             {korean
-              ? "6자리 코드만 입력하면 코스피(.KS)·코스닥(.KQ)을 자동으로 붙여 드립니다."
+              ? "종목명(예: 삼성전자)을 검색해 고르면 코스피·코스닥 코드가 자동으로 들어갑니다."
               : "미국 티커를 그대로 추가하면 됩니다. (예: SOXL, TQQQ)"}
           </p>
           <button
