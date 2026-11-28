@@ -11,10 +11,18 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { ScoreHistoryRow } from "@/lib/supabase";
+import {
+  formatPrice,
+  formatPriceAxis,
+  isKoreanTicker,
+  priceLabel,
+} from "@/lib/format";
 
 interface Props {
   history: ScoreHistoryRow[];
   dark: boolean;
+  /** Ticker whose prices are charted — decides $ vs 원 formatting. */
+  ticker: string;
 }
 
 interface ChartDatum {
@@ -23,7 +31,7 @@ interface ChartDatum {
   price: number | null;
 }
 
-export function HistoryChart({ history, dark }: Props) {
+export function HistoryChart({ history, dark, ticker }: Props) {
   const data: ChartDatum[] = [...history]
     .reverse()
     .map((h) => ({
@@ -107,9 +115,9 @@ export function HistoryChart({ history, dark }: Props) {
                 orientation="right"
                 domain={[priceMin - pricePad, priceMax + pricePad]}
                 tick={{ fill: c.price, fontSize: 11 }}
-                tickFormatter={(v: number) => v.toFixed(0)}
+                tickFormatter={(v: number) => formatPriceAxis(v, ticker)}
                 tickLine={false}
-                width={40}
+                width={isKoreanTicker(ticker) ? 52 : 40}
               />
               <Tooltip
                 contentStyle={{
@@ -121,11 +129,20 @@ export function HistoryChart({ history, dark }: Props) {
                 }}
                 labelStyle={{ color: c.tooltipLabel, fontWeight: 600 }}
                 itemStyle={{ color: c.tooltipValue }}
+                formatter={(value, name) =>
+                  name === "price"
+                    ? [formatPrice(Number(value), ticker), priceLabel(ticker)]
+                    : [`${value}점`, "점수"]
+                }
               />
               <Legend
                 wrapperStyle={{ fontSize: "12px", color: c.legend }}
                 formatter={(v: string) =>
-                  v === "score" ? "점수" : v === "price" ? "종가" : v
+                  v === "score"
+                    ? "점수"
+                    : v === "price"
+                    ? priceLabel(ticker)
+                    : v
                 }
               />
               <ReferenceLine y={75} yAxisId="score" stroke={c.band75} strokeDasharray="4 4" strokeOpacity={0.5} />

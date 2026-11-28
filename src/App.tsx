@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw,
   Loader2,
@@ -19,10 +19,17 @@ import {
 import { ScoreGauge } from "@/components/ScoreGauge";
 import { CategoryCards } from "@/components/CategoryCards";
 import { StockManager } from "@/components/StockManager";
+import { MarketSelector } from "@/components/MarketSelector";
 import { HistoryChart } from "@/components/HistoryChart";
 import { HistoryTable } from "@/components/HistoryTable";
 import { useTheme } from "@/lib/theme";
 import { useInstallPrompt } from "@/lib/useInstallPrompt";
+import {
+  formatPrice,
+  koreanMarketName,
+  marketOf,
+  type Market,
+} from "@/lib/format";
 
 type DiagMap = Record<string, DiagnosticResult | "loading" | undefined>;
 
@@ -31,6 +38,9 @@ function App() {
   const { canInstall, promptInstall } = useInstallPrompt();
 
   const [stocks, setStocks] = useState<StockRow[]>([]);
+  // The app always opens on 🇺🇸 미국 (where SOXL lives); the pick is not
+  // remembered across visits.
+  const [market, setMarket] = useState<Market>("US");
   const [selectedTicker, setSelectedTicker] = useState<string>("");
   const [diagnostics, setDiagnostics] = useState<DiagMap>({});
   const [history, setHistory] = useState<ScoreHistoryRow[]>([]);
@@ -40,7 +50,7 @@ function App() {
   const detailRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const pendingScroll = useRef(false);
-  const lastRefreshKey = useRef<string>("");
+  const attemptedTickers = useRef<Set<string>>(new Set());
 
   const loadStocks = useCallback(async () => {
     const { data, error } = await supabase
@@ -77,55 +87,76 @@ function App() {
     []
   );
 
-  const refreshAll = useCallback(async () => {
-    if (stocks.length === 0) return;
-    setRefreshingAll(true);
-    setError(null);
-    setDiagnostics((prev) => {
-      const next: DiagMap = {};
-      for (const s of stocks) next[s.ticker] = prev[s.ticker] ?? "loading";
-      return next;
-    });
-    try {
-      const results = await Promise.allSettled(
-        stocks.map((s) => fetchDiagnostic(s, true))
-      );
-      const next: DiagMap = {};
-      let firstError: string | null = null;
-      results.forEach((r, i) => {
-        const t = stocks[i].ticker;
-        if (r.status === "fulfilled") {
-          next[t] = r.value;
-        } else {
-          next[t] = undefined;
-          if (!firstError) {
-            firstError =
-              r.reason instanceof Error ? r.reason.message : "진단 실패";
-          }
+  const refreshStocks = useCallback(
+    async (targets: StockRow[]) => {
+      if (targets.length === 0) return;
+      setRefreshingAll(true);
+      setError(null);
+      for (const s of targets) attemptedTickers.current.add(s.ticker);
+      setDiagnostics((prev) => {
+        const next: DiagMap = { ...prev };
+        for (const s of targets) {
+          if (next[s.ticker] == null) next[s.ticker] = "loading";
         }
+        return next;
       });
-      setDiagnostics(next);
-      if (firstError) setError(firstError);
-    } finally {
-      setRefreshingAll(false);
-    }
-  }, [stocks, fetchDiagnostic]);
+      try {
+        const results = await Promise.allSettled(
+          targets.map((s) => fetchDiagnostic(s, true))
+        );
+        const updates: DiagMap = {};
+        let firstError: string | null = null;
+        results.forEach((r, i) => {
+          const t = targets[i].ticker;
+          if (r.status === "fulfilled") {
+            updates[t] = r.value;
+          } else {
+            updates[t] = undefined;
+            if (!firstError) {
+              firstError =
+                r.reason instanceof Error ? r.reason.message : "진단 실패";
+            }
+          }
+        });
+        setDiagnostics((prev) => ({ ...prev, ...updates }));
+        if (firstError) setError(firstError);
+      } finally {
+        setRefreshingAll(false);
+      }
+    },
+    [fetchDiagnostic]
+  );
 
   // Initial load
   useEffect(() => {
     loadStocks();
   }, [loadStocks]);
 
-  // Diagnose whenever the set of managed stocks changes — but not when the
-  // user merely selects another card (that only re-reads saved history).
-  const refreshKey = stocks.map((s) => s.ticker).join(",");
-  useEffect(() => {
-    if (!refreshKey || refreshKey === lastRefreshKey.current) return;
-    lastRefreshKey.current = refreshKey;
-    refreshAll();
-  }, [refreshKey, refreshAll]);
+  const visibleStocks = useMemo(
+    () => stocks.filter((s) => marketOf(s.ticker) === market),
+    [stocks, market]
+  );
 
-  // Load history for the selected stock
+  const counts = useMemo(
+    () => ({
+      US: stocks.filter((s) => marketOf(s.ticker) === "US").length,
+      KR: stocks.filter((s) => marketOf(s.ticker) === "KR").length,
+    }),
+    [stocks]
+  );
+
+  // Diagnose the visible market's stocks once per session — never just because
+  // another card was selected, and never twice for a stock already attempted.
+  useEffect(() => {
+    const pending = visibleStocks.filter(
+      (s) => !attemptedTickers.current.has(s.ticker)
+    );
+    if (pending.length === 0) return;
+    refreshStocks(pending);
+  }, [visibleStocks, refreshStocks]);
+
+  // Selecting a stock only re-reads saved history.
+
   useEffect(() => {
     if (!selectedTicker) return;
     const stockId = stocks.find((s) => s.ticker === selectedTicker)?.id;
@@ -172,7 +203,31 @@ function App() {
     [selectedTicker, collapseDetail]
   );
 
+  const handleMarketChange = (next: Market) => {
+    if (next === market) return;
+    pendingScroll.current = false;
+    setMarket(next);
+    setSelectedTicker("");
+    setHistory([]);
+    requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  // A stock from the other market must never stay open under this tab.
+  useEffect(() => {
+    if (!selectedTicker) return;
+    if (marketOf(selectedTicker) === market) return;
+    setSelectedTicker("");
+    setHistory([]);
+  }, [selectedTicker, market]);
+
   const selectedStock = stocks.find((s) => s.ticker === selectedTicker);
+  const ma200Ticker =
+    selectedStock?.is_leverage && selectedStock.base_index
+      ? selectedStock.base_index
+      : selectedTicker;
+  const selectedMarketName = koreanMarketName(selectedTicker);
   const diagnostic =
     selectedTicker && diagnostics[selectedTicker] !== "loading"
       ? (diagnostics[selectedTicker] as DiagnosticResult | undefined)
@@ -219,8 +274,8 @@ function App() {
 
             <button
               type="button"
-              onClick={refreshAll}
-              disabled={refreshingAll || stocks.length === 0}
+              onClick={() => refreshStocks(visibleStocks)}
+              disabled={refreshingAll || visibleStocks.length === 0}
               aria-label="지금 즉시 진단"
               className="flex items-center gap-2 rounded-lg bg-sky-600 px-2.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-sky-500 disabled:opacity-50 sm:px-4 sm:text-sm"
             >
@@ -249,10 +304,18 @@ function App() {
           </div>
         )}
 
+        {/* 🇺🇸 미국 / 🇰🇷 한국 market switch — the app opens on 미국 */}
+        <MarketSelector
+          market={market}
+          counts={counts}
+          onChange={handleMarketChange}
+        />
+
         {/* Stock grid — always visible, 2 columns on phones / 3 from sm up */}
         <div ref={listRef} className="scroll-mt-20">
           <StockManager
             stocks={stocks}
+            market={market}
             selectedTicker={selectedTicker}
             onSelect={handleSelect}
             onChanged={loadStocks}
@@ -260,7 +323,7 @@ function App() {
           />
         </div>
 
-        {!selectedStock && stocks.length > 0 && (
+        {!selectedStock && visibleStocks.length > 0 && (
           <p className="text-center text-xs text-slate-400 dark:text-slate-500">
             종목 카드를 누르면 아래에 상세 진단이 열립니다.
           </p>
@@ -287,6 +350,11 @@ function App() {
                 <span className="text-slate-500 dark:text-slate-400">
                   {selectedStock.name}
                 </span>
+                {selectedMarketName && (
+                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                    {selectedMarketName}
+                  </span>
+                )}
                 {selectedStock.is_leverage && selectedStock.base_index && (
                   <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
                     기초지수: {selectedStock.base_index}
@@ -315,7 +383,12 @@ function App() {
                   <MetricCard
                     label="현재가"
                     value={
-                      diagnostic ? `$${diagnostic.metrics.price.toFixed(2)}` : "-"
+                      diagnostic
+                        ? formatPrice(
+                            diagnostic.metrics.price,
+                            selectedStock.ticker
+                          )
+                        : "-"
                     }
                   />
                   <MetricCard
@@ -381,18 +454,24 @@ function App() {
                     }
                   />
                   <MetricCard
-                    label="200일선"
+                    label={
+                      selectedStock.is_leverage && selectedStock.base_index
+                        ? `200일선 (${selectedStock.base_index})`
+                        : "200일선"
+                    }
                     value={
                       diagnostic?.metrics.ma200 != null
-                        ? `$${diagnostic.metrics.ma200.toFixed(2)}`
+                        ? formatPrice(diagnostic.metrics.ma200, ma200Ticker)
                         : "-"
                     }
                     hint={
-                      diagnostic?.metrics.ma200 != null
-                        ? diagnostic.metrics.price > diagnostic.metrics.ma200
-                          ? "↑ 위 (상승추세)"
-                          : "↓ 아래 (하락추세)"
-                        : undefined
+                      diagnostic?.metrics.ma200 == null
+                        ? undefined
+                        : selectedStock.is_leverage && selectedStock.base_index
+                        ? "기초지수 기준"
+                        : diagnostic.metrics.price > diagnostic.metrics.ma200
+                        ? "↑ 위 (상승추세)"
+                        : "↓ 아래 (하락추세)"
                     }
                   />
                 </div>
@@ -413,8 +492,12 @@ function App() {
               </div>
             )}
 
-            <HistoryChart history={history} dark={isDark} />
-            <HistoryTable history={history} />
+            <HistoryChart
+              history={history}
+              dark={isDark}
+              ticker={selectedStock.ticker}
+            />
+            <HistoryTable history={history} ticker={selectedStock.ticker} />
           </div>
         )}
       </main>

@@ -1,11 +1,14 @@
 import type { ScoreHistoryRow } from "@/lib/supabase";
 import { getBand } from "@/lib/supabase";
+import { formatPrice, priceLabel } from "@/lib/format";
 
 interface Props {
   history: ScoreHistoryRow[];
+  /** Ticker whose prices are listed — decides $ vs 원 formatting. */
+  ticker: string;
 }
 
-export function HistoryTable({ history }: Props) {
+export function HistoryTable({ history, ticker }: Props) {
   if (history.length === 0) {
     return (
       <div className="surface p-4">
@@ -30,7 +33,9 @@ export function HistoryTable({ history }: Props) {
             <th className="py-2 pr-3 font-medium">날짜</th>
             <th className="py-2 pr-3 font-medium text-right">점수</th>
             <th className="py-2 pr-3 font-medium text-right">신호</th>
-            <th className="py-2 pr-3 font-medium text-right">종가</th>
+            <th className="py-2 pr-3 font-medium text-right">
+              {priceLabel(ticker)}
+            </th>
             <th className="py-2 pr-3 font-medium text-right">RSI</th>
             <th className="py-2 pr-3 font-medium text-right">MDD</th>
             <th className="py-2 pr-3 font-medium text-right">전일대비</th>
@@ -55,7 +60,7 @@ export function HistoryTable({ history }: Props) {
                   {band.label}
                 </td>
                 <td className="py-2 pr-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                  {h.price != null ? `$${h.price.toFixed(2)}` : "-"}
+                  {h.price != null ? formatPrice(h.price, ticker) : "-"}
                 </td>
                 <td className="py-2 pr-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
                   {h.rsi != null ? h.rsi.toFixed(1) : "-"}
