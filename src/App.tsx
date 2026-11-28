@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Loader2, AlertCircle, TrendingUp, ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  RefreshCw,
+  Loader2,
+  AlertCircle,
+  TrendingUp,
+  ArrowUp,
+  Sun,
+  Moon,
+  Download,
+} from "lucide-react";
 import {
   supabase,
   EDGE_FUNCTION_URL,
@@ -12,16 +21,26 @@ import { CategoryCards } from "@/components/CategoryCards";
 import { StockManager } from "@/components/StockManager";
 import { HistoryChart } from "@/components/HistoryChart";
 import { HistoryTable } from "@/components/HistoryTable";
+import { useTheme } from "@/lib/theme";
+import { useInstallPrompt } from "@/lib/useInstallPrompt";
 
 type DiagMap = Record<string, DiagnosticResult | "loading" | undefined>;
 
 function App() {
+  const { isDark, toggleTheme } = useTheme();
+  const { canInstall, promptInstall } = useInstallPrompt();
+
   const [stocks, setStocks] = useState<StockRow[]>([]);
   const [selectedTicker, setSelectedTicker] = useState<string>("");
   const [diagnostics, setDiagnostics] = useState<DiagMap>({});
   const [history, setHistory] = useState<ScoreHistoryRow[]>([]);
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const detailRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef(false);
+  const lastRefreshKey = useRef<string>("");
 
   const loadStocks = useCallback(async () => {
     const { data, error } = await supabase
@@ -87,37 +106,26 @@ function App() {
       });
       setDiagnostics(next);
       if (firstError) setError(firstError);
-      if (selectedTicker) {
-        const stockId = stocks.find((s) => s.ticker === selectedTicker)?.id;
-        if (stockId) {
-          const { data } = await supabase
-            .from("score_history")
-            .select(
-              "id, stock_id, score_date, total_score, rsi, mdd, daily_change_pct, vix, price, category_breakdown, created_at"
-            )
-            .eq("stock_id", stockId)
-            .order("score_date", { ascending: false })
-            .limit(120);
-          setHistory(data ?? []);
-        }
-      }
     } finally {
       setRefreshingAll(false);
     }
-  }, [stocks, fetchDiagnostic, selectedTicker]);
+  }, [stocks, fetchDiagnostic]);
 
-  // Initial: load stocks, then fetch all diagnostics
+  // Initial load
   useEffect(() => {
     loadStocks();
   }, [loadStocks]);
 
+  // Diagnose whenever the set of managed stocks changes — but not when the
+  // user merely selects another card (that only re-reads saved history).
+  const refreshKey = stocks.map((s) => s.ticker).join(",");
   useEffect(() => {
-    if (stocks.length > 0) {
-      refreshAll();
-    }
-  }, [stocks.length, refreshAll]);
+    if (!refreshKey || refreshKey === lastRefreshKey.current) return;
+    lastRefreshKey.current = refreshKey;
+    refreshAll();
+  }, [refreshKey, refreshAll]);
 
-  // Load history when selecting a stock
+  // Load history for the selected stock
   useEffect(() => {
     if (!selectedTicker) return;
     const stockId = stocks.find((s) => s.ticker === selectedTicker)?.id;
@@ -133,6 +141,37 @@ function App() {
       .then(({ data }) => setHistory(data ?? []));
   }, [selectedTicker, stocks]);
 
+  useEffect(() => {
+    if (!selectedTicker || !pendingScroll.current) return;
+    pendingScroll.current = false;
+    const raf = requestAnimationFrame(() => {
+      detailRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [selectedTicker]);
+
+  const collapseDetail = useCallback(() => {
+    setSelectedTicker("");
+    requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, []);
+
+  const handleSelect = useCallback(
+    (ticker: string) => {
+      if (selectedTicker === ticker) {
+        collapseDetail();
+        return;
+      }
+      pendingScroll.current = true;
+      setSelectedTicker(ticker);
+    },
+    [selectedTicker, collapseDetail]
+  );
+
   const selectedStock = stocks.find((s) => s.ticker === selectedTicker);
   const diagnostic =
     selectedTicker && diagnostics[selectedTicker] !== "loading"
@@ -140,84 +179,129 @@ function App() {
       : undefined;
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100">
-      {/* Header */}
-      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/90 backdrop-blur">
-        <div className="mx-auto max-w-5xl px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-              <TrendingUp className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold leading-tight">
-                주식 투자 진단기
-              </h1>
-              <p className="text-xs text-slate-400">
-                레버리지 진입 타이밍 &amp; 누적 점수 대시보드
-              </p>
-            </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3">
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+            <TrendingUp className="h-5 w-5" />
           </div>
-          <button
-            onClick={refreshAll}
-            disabled={refreshingAll || stocks.length === 0}
-            className="flex items-center gap-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
-          >
-            {refreshingAll ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-bold leading-tight sm:text-lg">
+              주식 투자 진단기
+            </h1>
+            <p className="hidden truncate text-xs text-slate-500 sm:block dark:text-slate-400">
+              레버리지 진입 타이밍 &amp; 누적 점수 대시보드
+            </p>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            {canInstall && (
+              <button
+                type="button"
+                onClick={promptInstall}
+                aria-label="홈 화면에 앱 설치"
+                className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Download className="h-4 w-4" />
+                <span className="hidden sm:inline">앱 설치</span>
+              </button>
             )}
-            지금 즉시 진단
-          </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
+              aria-pressed={isDark}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-slate-800"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={refreshAll}
+              disabled={refreshingAll || stocks.length === 0}
+              aria-label="지금 즉시 진단"
+              className="flex items-center gap-2 rounded-lg bg-sky-600 px-2.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-sky-500 disabled:opacity-50 sm:px-4 sm:text-sm"
+            >
+              {refreshingAll ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">지금 즉시 진단</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 space-y-5">
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
-            <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300">
+            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
             <div>
               <p className="font-medium">일부 종목 진단을 불러오지 못했습니다.</p>
-              <p className="mt-1 text-rose-300/80">{error}</p>
-              <p className="mt-1 text-xs text-rose-300/60">
+              <p className="mt-1 text-rose-600 dark:text-rose-300/80">{error}</p>
+              <p className="mt-1 text-xs text-rose-500 dark:text-rose-300/60">
                 Yahoo Finance API가 일시적으로 차단되었을 수 있습니다. 잠시 후 다시 시도해 보세요.
               </p>
             </div>
           </div>
         )}
 
-        {selectedStock ? (
-          <>
-            {/* Detail view — list is hidden */}
-            <div className="flex items-center gap-3">
+        {/* Stock grid — always visible, 2 columns on phones / 3 from sm up */}
+        <div ref={listRef} className="scroll-mt-20">
+          <StockManager
+            stocks={stocks}
+            selectedTicker={selectedTicker}
+            onSelect={handleSelect}
+            onChanged={loadStocks}
+            diagnostics={diagnostics}
+          />
+        </div>
+
+        {!selectedStock && stocks.length > 0 && (
+          <p className="text-center text-xs text-slate-400 dark:text-slate-500">
+            종목 카드를 누르면 아래에 상세 진단이 열립니다.
+          </p>
+        )}
+
+        {selectedStock && (
+          <div
+            ref={detailRef}
+            className="animate-fade-up scroll-mt-20 space-y-5 border-t border-slate-200 pt-5 dark:border-slate-800"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <button
-                onClick={() => setSelectedTicker("")}
-                className="flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition"
+                type="button"
+                onClick={collapseDetail}
+                className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                목록으로
+                <ArrowUp className="h-3.5 w-3.5" />
+                접기
               </button>
               <div className="flex items-center gap-2 text-sm">
-                <span className="font-semibold text-white">
+                <span className="font-semibold text-slate-900 dark:text-white">
                   {selectedStock.ticker}
                 </span>
-                <span className="text-slate-400">{selectedStock.name}</span>
-                {selectedStock.is_leverage && (
-                  <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {selectedStock.name}
+                </span>
+                {selectedStock.is_leverage && selectedStock.base_index && (
+                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
                     기초지수: {selectedStock.base_index}
                   </span>
                 )}
               </div>
               {diagnostic && (
-                <span className="ml-auto text-xs text-slate-500">
+                <span className="ml-auto text-xs text-slate-400 dark:text-slate-500">
                   진단 기준일: {diagnostic.date}
                 </span>
               )}
             </div>
 
-            {/* Score gauge + summary */}
-            <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-6">
-              <div className="flex flex-col lg:flex-row items-center gap-6">
+            <div className="surface p-5 sm:p-6">
+              <div className="flex flex-col items-center gap-6 lg:flex-row">
                 <div className="flex-shrink-0">
                   {diagnostic ? (
                     <ScoreGauge score={diagnostic.total} />
@@ -227,13 +311,11 @@ function App() {
                     </div>
                   )}
                 </div>
-                <div className="flex-1 w-full grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid w-full flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
                   <MetricCard
                     label="현재가"
                     value={
-                      diagnostic
-                        ? `$${diagnostic.metrics.price.toFixed(2)}`
-                        : "-"
+                      diagnostic ? `$${diagnostic.metrics.price.toFixed(2)}` : "-"
                     }
                   />
                   <MetricCard
@@ -317,46 +399,27 @@ function App() {
               </div>
             </div>
 
-            {/* Category breakdown */}
-            {diagnostic && (
+            {diagnostic ? (
               <div>
-                <h2 className="text-sm font-semibold text-slate-200 mb-3">
+                <h2 className="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
                   항목별 점수 상세
                 </h2>
                 <CategoryCards breakdown={diagnostic.breakdown} />
               </div>
-            )}
-
-            {/* History chart */}
-            <HistoryChart history={history} />
-
-            {/* History table */}
-            <HistoryTable history={history} />
-          </>
-        ) : (
-          <>
-            {/* List view — stock manager with mini gauges */}
-            <StockManager
-              stocks={stocks}
-              selectedTicker={selectedTicker}
-              onSelect={setSelectedTicker}
-              onChanged={loadStocks}
-              diagnostics={diagnostics}
-            />
-            {stocks.length === 0 && (
-              <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-12 text-center">
-                <p className="text-slate-400">
-                  위에서{" "}
-                  <span className="text-sky-400 font-medium">종목 추가</span>{" "}
-                  버튼을 눌러 첫 종목을 등록하세요.
-                </p>
+            ) : (
+              <div className="surface flex items-center justify-center gap-2 p-6 text-sm text-slate-400 dark:text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                항목별 점수를 불러오는 중입니다…
               </div>
             )}
-          </>
+
+            <HistoryChart history={history} dark={isDark} />
+            <HistoryTable history={history} />
+          </div>
         )}
       </main>
 
-      <footer className="border-t border-slate-800 py-6 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-400 dark:border-slate-800 dark:text-slate-500">
         본 대시보드는 투자 참고용이며, 투자 판단의 책임은 본인에게 있습니다.
       </footer>
     </div>
@@ -373,19 +436,23 @@ interface MetricCardProps {
 function MetricCard({ label, value, hint, tone }: MetricCardProps) {
   const toneColor =
     tone === "up"
-      ? "text-emerald-400"
+      ? "text-emerald-600 dark:text-emerald-400"
       : tone === "down"
-      ? "text-rose-400"
+      ? "text-rose-600 dark:text-rose-400"
       : tone === "warn"
-      ? "text-amber-400"
-      : "text-white";
+      ? "text-amber-600 dark:text-amber-400"
+      : "text-slate-900 dark:text-white";
   return (
-    <div className="rounded-lg border border-slate-700/60 bg-slate-900/40 p-3">
-      <div className="text-xs text-slate-400">{label}</div>
+    <div className="surface-inset p-3">
+      <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
       <div className={`mt-1 text-lg font-bold tabular-nums ${toneColor}`}>
         {value}
       </div>
-      {hint && <div className="text-[11px] text-slate-500 mt-0.5">{hint}</div>}
+      {hint && (
+        <div className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+          {hint}
+        </div>
+      )}
     </div>
   );
 }

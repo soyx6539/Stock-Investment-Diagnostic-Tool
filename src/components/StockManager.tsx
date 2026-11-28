@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, X, Loader2, ChevronRight } from "lucide-react";
+import { Plus, X, Loader2, ChevronDown, ArrowUpRight } from "lucide-react";
 import {
   supabase,
   getBand,
@@ -71,42 +71,58 @@ export function StockManager({
     onChanged();
   };
 
+  const sorted = [...stocks].sort((a, b) => {
+    const da = diagnostics[a.ticker];
+    const db = diagnostics[b.ticker];
+    const sa = da && da !== "loading" ? da.total : -1;
+    const sb = db && db !== "loading" ? db.total : -1;
+    return sb - sa;
+  });
+
   return (
-    <div className="rounded-xl border border-slate-700/60 bg-slate-800/50 p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold text-slate-200">관리 종목</h2>
+    <section>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            관리 종목
+          </h2>
+          <span className="text-xs text-slate-400 dark:text-slate-500">
+            {stocks.length}개
+          </span>
+        </div>
         <button
+          type="button"
           onClick={() => setAdding((v) => !v)}
-          className="flex items-center gap-1 rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+          className="flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
         >
-          <Plus className="h-3.5 w-3.5" />
+          {adding ? <ChevronDown className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           종목 추가
         </button>
       </div>
 
       {adding && (
-        <div className="mb-3 rounded-lg border border-slate-700 bg-slate-900/60 p-3 space-y-2">
-          <div className="grid grid-cols-2 gap-2">
+        <div className="surface mb-3 space-y-2 p-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               ref={tickerRef}
               placeholder="티커 (예: TQQQ)"
               value={ticker}
               onChange={(e) => setTicker(e.target.value)}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className="field"
             />
             <input
               placeholder="표시 이름 (선택)"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className="field"
             />
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-300">
+          <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
             <input
               type="checkbox"
               checked={isLeverage}
               onChange={(e) => setIsLeverage(e.target.checked)}
-              className="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500"
+              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
             레버리지 종목 (기초지수 연동)
           </label>
@@ -115,22 +131,24 @@ export function StockManager({
               placeholder="기초지수 티커 (예: SOXX, QQQ)"
               value={baseIndex}
               onChange={(e) => setBaseIndex(e.target.value)}
-              className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className="field w-full"
             />
           )}
-          {error && <p className="text-xs text-rose-400">{error}</p>}
-          <div className="flex gap-2">
+          {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+          <div className="flex gap-2 pt-0.5">
             <button
+              type="button"
               onClick={handleAdd}
               disabled={saving}
-              className="flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white transition"
+              className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               저장
             </button>
             <button
+              type="button"
               onClick={() => setAdding(false)}
-              className="rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               취소
             </button>
@@ -138,94 +156,123 @@ export function StockManager({
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {[...stocks]
-          .sort((a, b) => {
-            const da = diagnostics[a.ticker];
-            const db = diagnostics[b.ticker];
-            const sa = da && da !== "loading" ? da.total : -1;
-            const sb = db && db !== "loading" ? db.total : -1;
-            return sb - sa;
-          })
-          .map((s) => {
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+        {sorted.map((s) => {
           const d = diagnostics[s.ticker];
           const isSelected = selectedTicker === s.ticker;
           const score = d && d !== "loading" ? d.total : null;
           const band = score != null ? getBand(score) : null;
+          const change =
+            d && d !== "loading" ? d.metrics.dailyChangePct : null;
+          const price = d && d !== "loading" ? d.metrics.price : null;
+
           return (
             <div
               key={s.id}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSelected}
               onClick={() => onSelect(s.ticker)}
-              className={`group relative cursor-pointer rounded-lg border p-3 transition ${
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(s.ticker);
+                }
+              }}
+              className={`group relative cursor-pointer rounded-xl border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                 isSelected
-                  ? "border-sky-500 bg-sky-500/10"
-                  : "border-slate-700 bg-slate-900/40 hover:border-slate-600"
+                  ? "border-sky-500 bg-sky-50 shadow-sm ring-1 ring-sky-500/30 dark:border-sky-500 dark:bg-sky-500/10 dark:shadow-none"
+                  : "border-slate-200 bg-white shadow-sm hover:border-slate-300 hover:shadow dark:border-slate-800 dark:bg-slate-900 dark:shadow-none dark:hover:border-slate-700"
               }`}
             >
-              <div className="flex items-start justify-between">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-white">{s.ticker}</span>
-                    {s.is_leverage && (
-                      <span className="rounded bg-slate-700 px-1 py-0.5 text-[10px] text-slate-400">
-                        {s.base_index}
+              <div className="flex items-start justify-between gap-1">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
+                      {s.ticker}
+                    </span>
+                    {s.is_leverage && s.base_index && (
+                      <span className="rounded border border-slate-200 bg-slate-100 px-1 py-px text-[10px] font-medium leading-tight text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                        기초 {s.base_index}
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 truncate text-xs text-slate-400">
+                  <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
                     {s.name}
                   </div>
                 </div>
-                {s.ticker !== "SOXL" && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(s.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 transition text-slate-500 hover:text-rose-400 ml-2"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
+
+                <div className="flex items-center gap-1">
+                  {isSelected && (
+                    <ArrowUpRight className="h-3.5 w-3.5 text-sky-500" />
+                  )}
+                  {s.ticker !== "SOXL" && (
+                    <button
+                      type="button"
+                      aria-label={`${s.ticker} 삭제`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(s.id);
+                      }}
+                      className="rounded p-0.5 text-slate-300 opacity-70 transition hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100 dark:text-slate-600 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="mt-2 flex items-center justify-between">
+
+              <div className="mt-2.5 flex items-end justify-between gap-1">
                 {d === "loading" ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <div className="flex items-center gap-1.5 pb-1 text-[11px] text-slate-400 dark:text-slate-500">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    진단 중...
+                    진단 중
                   </div>
-                ) : score != null && band ? (
-                  <>
-                    <MiniGauge score={score} />
-                    <div className="flex flex-col items-end">
-                      <span className={`text-sm font-semibold ${band.color}`}>
-                        {band.label}
-                      </span>
-                      {d && d.metrics.price != null && (
-                        <span className="text-xs text-slate-400 tabular-nums">
-                          ${d.metrics.price.toFixed(2)}
-                        </span>
-                      )}
-                    </div>
-                  </>
+                ) : score != null ? (
+                  <MiniGauge score={score} size={48} />
                 ) : (
-                  <span className="text-xs text-slate-500">점수 대기 중</span>
+                  <span className="pb-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    점수 대기
+                  </span>
                 )}
-                <ChevronRight
-                  className={`h-4 w-4 transition ${
-                    isSelected ? "text-sky-400" : "text-slate-600 group-hover:text-slate-400"
-                  }`}
-                />
+
+                <div className="text-right">
+                  <div className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white">
+                    {price != null ? `$${price.toFixed(2)}` : "-"}
+                  </div>
+                  <div
+                    className={`text-[11px] font-medium tabular-nums ${
+                      change == null
+                        ? "text-slate-400 dark:text-slate-500"
+                        : change >= 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
+                    }`}
+                  >
+                    {change != null
+                      ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`
+                      : "—"}
+                  </div>
+                </div>
               </div>
+
+              {band && (
+                <div
+                  className={`mt-2 truncate rounded-full border px-2 py-0.5 text-center text-[10px] font-semibold ${band.badge}`}
+                >
+                  {band.label}
+                </div>
+              )}
             </div>
           );
         })}
-        {stocks.length === 0 && (
-          <p className="col-span-full text-sm text-slate-500 py-2 text-center">
-            등록된 종목이 없습니다.
-          </p>
-        )}
       </div>
-    </div>
+
+      {stocks.length === 0 && (
+        <p className="surface py-8 text-center text-sm text-slate-400 dark:text-slate-500">
+          등록된 종목이 없습니다.
+        </p>
+      )}
+    </section>
   );
 }

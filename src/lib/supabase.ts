@@ -62,9 +62,16 @@ export interface DiagnosticResult {
 
 export interface ScoreBand {
   label: string;
+  /** Text color that reads on both the light and dark theme. */
   color: string;
+  /** Soft pill: tinted background + border. */
+  badge: string;
+  /** Solid fill for bars and dots. */
   bg: string;
+  /** Border tint. */
   border: string;
+  /** Raw color for SVG strokes (gauges, charts). */
+  hex: string;
   description: string;
 }
 
@@ -72,32 +79,44 @@ export function getBand(score: number): ScoreBand {
   if (score >= 75)
     return {
       label: "적극 진입",
-      color: "text-emerald-300",
+      color: "text-emerald-600 dark:text-emerald-300",
+      badge:
+        "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300",
       bg: "bg-emerald-500",
       border: "border-emerald-500/40",
+      hex: "#10b981",
       description: "강력한 진입 적기 신호",
     };
   if (score >= 55)
     return {
       label: "소액 분할",
-      color: "text-amber-300",
+      color: "text-amber-600 dark:text-amber-300",
+      badge:
+        "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300",
       bg: "bg-amber-500",
       border: "border-amber-500/40",
+      hex: "#f59e0b",
       description: "분할 매수 고려 구간",
     };
   if (score >= 35)
     return {
       label: "관망",
-      color: "text-slate-300",
+      color: "text-slate-600 dark:text-slate-300",
+      badge:
+        "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600/40 dark:bg-slate-500/15 dark:text-slate-300",
       bg: "bg-slate-500",
-      border: "border-slate-500/40",
+      border: "border-slate-400/40",
+      hex: "#64748b",
       description: "추가 관찰 필요",
     };
   return {
     label: "진입 보류",
-    color: "text-rose-300",
+    color: "text-rose-600 dark:text-rose-300",
+    badge:
+      "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300",
     bg: "bg-rose-500",
     border: "border-rose-500/40",
+    hex: "#f43f5e",
     description: "아직 진입 시기 아님",
   };
 }
