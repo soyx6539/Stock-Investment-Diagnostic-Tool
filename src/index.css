@@ -39,6 +39,121 @@
   .app-header {
     padding-top: env(safe-area-inset-top);
   }
+
+  /* Theme button: sun and moon share the same 16px box and spin past each
+     other while the circular reveal spreads out of this button. */
+  .theme-toggle .theme-icon {
+    position: relative;
+    display: block;
+    height: 1rem;
+    width: 1rem;
+  }
+
+  .theme-toggle .theme-icon > svg {
+    position: absolute;
+    inset: 0;
+    height: 1rem;
+    width: 1rem;
+    transform-origin: 50% 50%;
+    transition:
+      transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 240ms ease-out;
+    will-change: transform, opacity;
+  }
+
+  /* Light theme: sun upright and visible, moon spun away behind it. */
+  .theme-toggle .theme-icon-sun {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+
+  .theme-toggle .theme-icon-moon {
+    transform: rotate(-180deg) scale(0.35);
+    opacity: 0;
+  }
+
+  /* Dark theme: the sun spins out, the moon spins in to face the viewer. */
+  .dark .theme-toggle .theme-icon-sun {
+    transform: rotate(180deg) scale(0.35);
+    opacity: 0;
+  }
+
+  .dark .theme-toggle .theme-icon-moon {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+/*
+ * Circular theme reveal (View Transitions API).
+ * lib/theme.ts animates the clip-path of ::view-transition-new(root) from the
+ * button outwards, so the built-in cross-fade has to be switched off here.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/*
+ * The sun/moon pair is captured as its own group instead of being baked into
+ * the page snapshot: CSS transitions are suppressed while a snapshot is taken,
+ * so without this the swap would look instant. As a group it keeps spinning on
+ * top of the reveal for the whole switch.
+ */
+.theme-toggle .theme-icon {
+  view-transition-name: theme-icon;
+}
+
+::view-transition-group(theme-icon) {
+  animation: none;
+}
+
+::view-transition-old(theme-icon),
+::view-transition-new(theme-icon) {
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(theme-icon) {
+  animation: theme-icon-spin-out 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::view-transition-new(theme-icon) {
+  animation: theme-icon-spin-in 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes theme-icon-spin-out {
+  from {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(180deg) scale(0.35);
+    opacity: 0;
+  }
+}
+
+@keyframes theme-icon-spin-in {
+  from {
+    transform: rotate(-180deg) scale(0.35);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+/*
+ * While the reveal runs the whole palette has to switch in one step — a 200ms
+ * colour transition would otherwise leak the old palette into the snapshot and
+ * the circle would uncover a page that is still fading. The theme button is
+ * left out so its sun/moon can keep spinning.
+ */
+html.theme-switching body,
+html.theme-switching body *:not(.theme-toggle):not(.theme-toggle *) {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -5,8 +5,6 @@ import {
   AlertCircle,
   TrendingUp,
   ArrowUp,
-  Sun,
-  Moon,
   Download,
 } from "lucide-react";
 import {
@@ -20,6 +18,7 @@ import { ScoreGauge } from "@/components/ScoreGauge";
 import { CategoryCards } from "@/components/CategoryCards";
 import { StockManager } from "@/components/StockManager";
 import { MarketSelector } from "@/components/MarketSelector";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { HistoryChart } from "@/components/HistoryChart";
 import { HistoryTable } from "@/components/HistoryTable";
 import { useTheme } from "@/lib/theme";
@@ -262,15 +261,7 @@ function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-              aria-pressed={isDark}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-slate-800"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            <ThemeToggle isDark={isDark} onToggle={toggleTheme} />
 
             <button
               type="button"
