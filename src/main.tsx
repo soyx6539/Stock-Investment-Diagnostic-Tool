@@ -13,7 +13,9 @@ createRoot(document.getElementById('root')!).render(
 // Skipped in dev so hot reload is never served from a cache.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    // BASE_URL keeps the registration correct when the app is served from a
+    // sub-path (GitHub Pages: /Stock-Investment-Diagnostic-Tool/).
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
       /* installability is a bonus; the app works without it */
     });
   });

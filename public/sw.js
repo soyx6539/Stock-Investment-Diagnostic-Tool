@@ -7,17 +7,23 @@
  *   cached in the background).
  * - Cross-origin traffic (Supabase REST / Edge Functions, Yahoo data): never
  *   touched, so live diagnostics always hit the network.
+ *
+ * Every URL is built from the worker's own scope, so the same file works at
+ * the site root and under a sub-path (/Stock-Investment-Diagnostic-Tool/).
  */
 
-const CACHE_NAME = "sidiag-v1";
+const CACHE_NAME = "sidiag-v2";
+const SCOPE = new URL(self.registration.scope);
+const scopeUrl = (path) => new URL(path, SCOPE).toString();
+
 const SHELL = [
-  "/",
-  "/index.html",
-  "/manifest.webmanifest",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/apple-touch-icon.png",
-];
+  "",
+  "index.html",
+  "manifest.webmanifest",
+  "icon-192.png",
+  "icon-512.png",
+  "apple-touch-icon.png",
+].map(scopeUrl);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -58,14 +64,14 @@ self.addEventListener("fetch", (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(scopeUrl("index.html"), copy));
           return response;
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
           return (
-            (await cache.match("/index.html")) ||
-            (await cache.match("/")) ||
+            (await cache.match(scopeUrl("index.html"))) ||
+            (await cache.match(scopeUrl(""))) ||
             Response.error()
           );
         })
