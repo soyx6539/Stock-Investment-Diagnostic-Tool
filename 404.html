@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>SOXL 투자 진단기</title>
+    <meta
+      name="description"
+      content="레버리지 ETF 진입 타이밍과 누적 점수를 한눈에 보는 투자 진단 대시보드"
+    />
+
+    <link rel="icon" type="image/png" sizes="192x192" href="/Stock-Investment-Diagnostic-Tool/icon-192.png" />
+    <link rel="manifest" href="/Stock-Investment-Diagnostic-Tool/manifest.webmanifest" />
+    <meta name="theme-color" content="#f8fafc" />
+
+    <!-- iOS home-screen app -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="투자진단기" />
+    <link rel="apple-touch-icon" href="/Stock-Investment-Diagnostic-Tool/apple-touch-icon.png" />
+
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="투자진단기" />
+
+    <script>
+      // Apply the saved theme before first paint so the page never flashes dark→light.
+      (function () {
+        try {
+          if (localStorage.getItem("sidiag-theme") === "dark") {
+            document.documentElement.classList.add("dark");
+            document.documentElement.style.colorScheme = "dark";
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute("content", "#020617");
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/Stock-Investment-Diagnostic-Tool/assets/index-vR0gbkmJ.js"></script>
+    <link rel="stylesheet" crossorigin href="/Stock-Investment-Diagnostic-Tool/assets/index-D-LXqUWx.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
