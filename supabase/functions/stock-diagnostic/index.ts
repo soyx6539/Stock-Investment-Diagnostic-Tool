@@ -82,20 +82,6 @@ function sma(values: number[], period: number): number | null {
   return sum / period;
 }
 
-function smaSeries(values: number[], period: number): (number | null)[] {
-  const out: (number | null)[] = [];
-  for (let i = 0; i < values.length; i++) {
-    if (i < period - 1) {
-      out.push(null);
-    } else {
-      let sum = 0;
-      for (let j = i - period + 1; j <= i; j++) sum += values[j];
-      out.push(sum / period);
-    }
-  }
-  return out;
-}
-
 function rsi(closes: number[], period = 14): number | null {
   if (closes.length < period + 1) return null;
   let gains = 0;
