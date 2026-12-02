@@ -43,6 +43,8 @@ export interface ScoreBreakdown {
 export interface DiagnosticResult {
   ticker: string;
   total: number;
+  /** True when the 200-day MA cap lowered the raw point sum. */
+  capped?: boolean;
   breakdown: ScoreBreakdown;
   metrics: {
     price: number;
@@ -128,7 +130,7 @@ export const CATEGORIES: {
 }[] = [
   { key: "trend", label: "추세·이동평균선", max: 25 },
   { key: "rsi", label: "RSI 과매도 탈출", max: 25 },
-  { key: "dailyDrop", label: "전일 대비 급락", max: 15 },
+  { key: "dailyDrop", label: "급락 후 진정·반등", max: 15 },
   { key: "mddVolume", label: "고점대비 낙폭·거래량", max: 15 },
   { key: "bollinger", label: "볼린저밴드 하단 복귀", max: 10 },
   { key: "vix", label: "VIX 공포지수 피크아웃", max: 10 },

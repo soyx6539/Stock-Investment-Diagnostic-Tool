@@ -123,6 +123,8 @@ function bollinger(closes: number[], period = 20, mult = 2) {
 
 interface ScoreResult {
   total: number;
+  /** True when the 200-day MA cap lowered the raw point sum. */
+  capped: boolean;
   breakdown: {
     trend: number;
     rsi: number;
@@ -197,19 +199,33 @@ function computeScore(
     if (prevRsi != null && prevRsi <= 30 && rsiVal > 30) breakdown.rsi = 25;
   }
 
-  // 3) Daily drop on the stock itself (15 pts)
+  // 3) Daily drop — only after the fall has stopped (15 pts)
+  // A crash day is never an entry (falling knife). Points are paid for the day
+  // *after* a -3% or worse drop, and only when that day stops falling
+  // (a green candle, or a close at/above the previous close).
   let dailyChangePct: number | null = null;
+  let prevDailyChangePct: number | null = null;
+  const stockLast = stockCandles[stockCandles.length - 1];
+  const isGreenCandle = stockLast.close > stockLast.open;
   if (stockCloses.length >= 2) {
     const prev = stockCloses[stockCloses.length - 2];
     dailyChangePct = ((lastPrice - prev) / prev) * 100;
-    if (dailyChangePct <= -10) breakdown.dailyDrop = 15;
-    else if (dailyChangePct <= -5) breakdown.dailyDrop = 10;
-    else if (dailyChangePct <= -3) breakdown.dailyDrop = 5;
+    if (stockCloses.length >= 3) {
+      const prevPrev = stockCloses[stockCloses.length - 3];
+      prevDailyChangePct = ((prev - prevPrev) / prevPrev) * 100;
+    }
+  }
+  if (dailyChangePct != null && dailyChangePct > -3) {
+    const stabilized = isGreenCandle || dailyChangePct >= 0;
+    if (prevDailyChangePct != null && prevDailyChangePct <= -3 && stabilized) {
+      if (prevDailyChangePct <= -10) breakdown.dailyDrop = 15;
+      else if (prevDailyChangePct <= -5) breakdown.dailyDrop = 10;
+      else breakdown.dailyDrop = 5;
+    }
   }
 
-  // 4) MDD (60-day high) + volume (15 pts)
+  // 4) MDD (60-day high) + volume (15 pts) — green candle only
   let mdd: number | null = null;
-  const stockLast = stockCandles[stockCandles.length - 1];
   const recent60 = stockCandles.slice(-61);
   if (recent60.length > 1) {
     const high60 = Math.max(...recent60.slice(0, -1).map((c) => c.high));
@@ -220,19 +236,23 @@ function computeScore(
       20
     );
     const volIncrease = vol20 != null && vol20 > 0 ? volToday / vol20 : 1;
-    const isGreenCandle = stockLast.close > stockLast.open;
-    if (mdd <= -30 && volIncrease > 1 && isGreenCandle) breakdown.mddVolume = 15;
-    else if (mdd <= -30) breakdown.mddVolume = 10;
-    else if (mdd <= -20) breakdown.mddVolume = 8;
-    else if (mdd <= -10) breakdown.mddVolume = 3;
+    if (isGreenCandle) {
+      if (mdd <= -30 && volIncrease > 1) breakdown.mddVolume = 15;
+      else if (mdd <= -30) breakdown.mddVolume = 10;
+      else if (mdd <= -20) breakdown.mddVolume = 8;
+      else if (mdd <= -10) breakdown.mddVolume = 3;
+    } else if (mdd <= -20) {
+      // Still falling: a red candle earns at most 3 points here.
+      breakdown.mddVolume = 3;
+    }
   }
 
-  // 5) Bollinger Band (20,2) lower return (10 pts)
+  // 5) Bollinger Band (20,2) lower return (10 pts) — a return above the lower
+  // band is required; merely sitting below it is a breakdown, not a signal.
   const bb = bollinger(idxCloses, 20, 2);
-  const prevIdx = idxCloses[idxCloses.length - 2];
-  if (bb.lower != null) {
+  const prevIdx = idxCloses.length >= 2 ? idxCloses[idxCloses.length - 2] : null;
+  if (bb.lower != null && prevIdx != null) {
     if (prevIdx < bb.lower && lastIdxClose >= bb.lower) breakdown.bollinger = 10;
-    else if (lastIdxClose <= bb.lower * 1.01) breakdown.bollinger = 6;
   }
 
   // 6) VIX peak out (10 pts)
@@ -247,7 +267,7 @@ function computeScore(
     else if (recentHigh >= 25 && vixVal < recentHigh) breakdown.vix = 8;
   }
 
-  const total =
+  const rawTotal =
     breakdown.trend +
     breakdown.rsi +
     breakdown.dailyDrop +
@@ -255,8 +275,13 @@ function computeScore(
     breakdown.bollinger +
     breakdown.vix;
 
+  // Long-term downtrend (below the 200-day MA): never more than 49 (관망).
+  const belowMa200 = ma200 != null && lastIdxClose <= ma200;
+  const total = belowMa200 ? Math.min(rawTotal, 49) : rawTotal;
+
   return {
     total,
+    capped: total < rawTotal,
     breakdown,
     metrics: {
       price: lastPrice,

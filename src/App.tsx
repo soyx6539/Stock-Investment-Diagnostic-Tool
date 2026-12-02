@@ -469,6 +469,17 @@ function App() {
               </div>
             </div>
 
+            {diagnostic?.capped && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>
+                  200일선 아래(장기 하락추세) 종목이라 총점을 최대 49점
+                  (<b>관망</b>)까지만 반영했습니다. 급락 직후 추격 매수보다 추세
+                  회복을 먼저 확인하세요.
+                </span>
+              </div>
+            )}
+
             {diagnostic ? (
               <div>
                 <h2 className="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
