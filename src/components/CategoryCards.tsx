@@ -41,6 +41,9 @@ export function CategoryCards({ breakdown }: Props) {
                 style={{ width: `${pct}%` }}
               />
             </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+              {cat.desc}
+            </p>
           </div>
         );
       })}

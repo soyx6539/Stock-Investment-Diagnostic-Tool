@@ -127,11 +127,49 @@ export const CATEGORIES: {
   key: keyof ScoreBreakdown;
   label: string;
   max: number;
+  /** One-line plain-Korean summary shown under each card's progress bar. */
+  desc: string;
 }[] = [
-  { key: "trend", label: "추세·이동평균선", max: 25 },
-  { key: "rsi", label: "RSI 과매도 탈출", max: 25 },
-  { key: "dailyDrop", label: "급락 후 진정·반등", max: 15 },
-  { key: "mddVolume", label: "고점대비 낙폭·거래량", max: 15 },
-  { key: "bollinger", label: "볼린저밴드 하단 복귀", max: 10 },
-  { key: "vix", label: "VIX 공포지수 피크아웃", max: 10 },
+  {
+    key: "trend",
+    label: "추세·이동평균선",
+    max: 25,
+    desc:
+      "기준지수가 200일선 위면 15점, 5일선이 20일선 위로 올라서면(정배열) +10점. 정배열이 아니면 20일선 ±3% 안쪽 눌림일 때 5점.",
+  },
+  {
+    key: "rsi",
+    label: "RSI 과매도 탈출",
+    max: 25,
+    desc:
+      "기준지수 RSI(14)가 30 이하면 25점, 30을 막 넘어서면(과매도 탈출) 25점, 30~40은 15점, 40~70은 5점, 70 이상은 0점.",
+  },
+  {
+    key: "dailyDrop",
+    label: "급락 후 진정·반등",
+    max: 15,
+    desc:
+      "전일이 -3% 이상 급락한 다음 날, 당일 양봉이거나 전일 종가 이상이면 점수. 낙폭 -3%대 5점, -5%대 10점, -10% 이하 15점. 급락 당일은 0점.",
+  },
+  {
+    key: "mddVolume",
+    label: "고점대비 낙폭·거래량",
+    max: 15,
+    desc:
+      "최근 60일 고점 대비 -10% 이하 3점, -20% 이하 8점, -30% 이하면 10점. -30% 이하에서 거래량이 20일 평균보다 많으면 15점. 음봉은 최대 3점.",
+  },
+  {
+    key: "bollinger",
+    label: "볼린저밴드 하단 복귀",
+    max: 10,
+    desc:
+      "기준지수가 볼린저밴드(20,2) 하단을 밑돌다가 당일 하단 위로 다시 올라오면 10점. 하단 아래에 머무는 동안은 0점(하락 지속).",
+  },
+  {
+    key: "vix",
+    label: "VIX 공포지수 피크아웃",
+    max: 10,
+    desc:
+      "VIX가 25 이상에서 전일보다 떨어지면 10점(피크아웃), 25 이상 7점, 20~25는 5점. 20 미만이어도 최근 10일 고점이 25 이상이면 8점.",
+  },
 ];
