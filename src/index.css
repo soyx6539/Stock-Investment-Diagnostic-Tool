@@ -3,6 +3,17 @@
 @tailwind utilities;
 
 @layer base {
+  /* Declare the palette to the browser itself. 'only light' opts the light theme
+     out of Android's forced dark mode (Chrome "Simplified dark", Samsung
+     Internet) so toggling to light really shows the light palette. */
+  :root {
+    color-scheme: only light;
+  }
+
+  :root.dark {
+    color-scheme: dark;
+  }
+
   html {
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;

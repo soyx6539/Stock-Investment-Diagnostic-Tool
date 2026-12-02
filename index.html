@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Light theme opts out of the browser's forced dark mode (Android Chrome/Samsung Internet). -->
+    <meta name="color-scheme" content="only light" />
     <title>SOXL 투자 진단기</title>
     <meta
       name="description"
@@ -26,11 +28,17 @@
       // Apply the saved theme before first paint so the page never flashes dark→light.
       (function () {
         try {
+          var colorScheme = document.querySelector('meta[name="color-scheme"]');
           if (localStorage.getItem("sidiag-theme") === "dark") {
             document.documentElement.classList.add("dark");
             document.documentElement.style.colorScheme = "dark";
+            if (colorScheme) colorScheme.setAttribute("content", "dark");
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute("content", "#020617");
+          } else {
+            // 'only light' keeps the OS/browser from auto-inverting our light palette.
+            document.documentElement.style.colorScheme = "only light";
+            if (colorScheme) colorScheme.setAttribute("content", "only light");
           }
         } catch (e) {}
       })();

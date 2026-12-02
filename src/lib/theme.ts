@@ -39,7 +39,11 @@ export function readStoredTheme(): Theme {
 export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
-  root.style.colorScheme = theme;
+  // 'only light' (not just 'light') is what stops a browser's forced dark mode
+  // from inverting the light palette on Android Chrome / Samsung Internet.
+  root.style.colorScheme = theme === "light" ? "only light" : "dark";
+  const scheme = document.querySelector('meta[name="color-scheme"]');
+  if (scheme) scheme.setAttribute("content", theme === "light" ? "only light" : "dark");
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", THEME_META_COLOR[theme]);
 }
