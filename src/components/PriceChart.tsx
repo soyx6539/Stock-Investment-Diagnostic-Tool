@@ -5,7 +5,6 @@ import {
   ComposedChart,
   Line,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
@@ -44,6 +43,11 @@ type Period = 30 | 60 | 120;
 
 const PERIODS: Period[] = [30, 60, 120];
 const DEFAULT_PERIOD: Period = 60;
+
+/** Chart box geometry — shared by the chart and the crosshair overlay. */
+const CHART_H = 228;
+const PAD_TOP = 6;
+const X_AXIS_H = 18;
 
 /** One ticker's candles stay warm for this long, so reopening a sheet is instant. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -150,8 +154,11 @@ export function PriceChart({ ticker, dark }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  // Crosshair readout. Kept in state here (not in Recharts) so a finger tap,
+  // a drag and a mouse hover all behave the same.
+  const [pointer, setPointer] = useState<{ idx: number; x: number } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -165,7 +172,7 @@ export function PriceChart({ ticker, dark }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setActiveIndex(null);
+    setPointer(null);
     loadCandles(ticker)
       .then((rows) => {
         if (cancelled || !alive.current) return;
@@ -190,6 +197,7 @@ export function PriceChart({ ticker, dark }: Props) {
 
   const c = palette(dark);
   const kr = isKoreanTicker(ticker);
+  const yAxisWidth = kr ? 48 : 38;
 
   const series = useMemo<ChartDatum[]>(() => {
     if (candles.length === 0) return [];
@@ -219,8 +227,8 @@ export function PriceChart({ ticker, dark }: Props) {
   ];
 
   const focusedIndex =
-    activeIndex != null && activeIndex >= 0 && activeIndex < rows.length
-      ? activeIndex
+    pointer != null && pointer.idx >= 0 && pointer.idx < rows.length
+      ? pointer.idx
       : rows.length - 1;
   const focus = rows[focusedIndex] as ChartDatum | undefined;
   const prev = focusedIndex > 0 ? rows[focusedIndex - 1] : undefined;
@@ -228,7 +236,7 @@ export function PriceChart({ ticker, dark }: Props) {
     focus && prev && prev.close !== 0
       ? ((focus.close - prev.close) / prev.close) * 100
       : null;
-  const hovering = activeIndex != null && focus != null;
+  const hovering = pointer != null && focus != null;
 
   const domain = useMemo<[number, number]>(() => {
     const values: number[] = [];
@@ -245,11 +253,25 @@ export function PriceChart({ ticker, dark }: Props) {
     return [min - pad, max + pad];
   }, [rows]);
 
-  const handleMove = useCallback(
-    (state: { activeTooltipIndex?: unknown }) => {
-      setActiveIndex(toIndex(state));
+  /** Maps a pointer x onto the nearest trading day inside the plot area. */
+  const trackPointer = useCallback(
+    (clientX: number) => {
+      const el = wrapRef.current;
+      if (!el || rows.length === 0) return;
+      const rect = el.getBoundingClientRect();
+      const left = rect.left;
+      const right = rect.right - yAxisWidth;
+      if (right <= left) return;
+      if (clientX < left - 12 || clientX > right + 12) return;
+      const x = Math.min(Math.max(clientX, left), right);
+      const ratio = (x - left) / (right - left);
+      const idx = Math.round(ratio * (rows.length - 1));
+      setPointer({
+        idx: Math.min(Math.max(idx, 0), rows.length - 1),
+        x: x - rect.left,
+      });
     },
-    []
+    [rows.length, yAxisWidth]
   );
 
   return (
@@ -302,7 +324,7 @@ export function PriceChart({ ticker, dark }: Props) {
                 aria-selected={on}
                 onClick={() => {
                   setPeriod(p);
-                  setActiveIndex(null);
+                  setPointer(null);
                 }}
                 className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
                   on
@@ -368,13 +390,22 @@ export function PriceChart({ ticker, dark }: Props) {
         )}
 
         {!loading && !error && rows.length > 0 && (
-          <div style={{ width: "100%", height: 228 }}>
+          <div
+            ref={wrapRef}
+            style={{ width: "100%", height: CHART_H }}
+            className="relative touch-pan-y select-none [&_.recharts-wrapper]:outline-none [&_svg]:outline-none"
+            onPointerMove={(e) => trackPointer(e.clientX)}
+            onPointerDown={(e) => trackPointer(e.clientX)}
+            onPointerLeave={(e) => {
+              // A finger lifting off must keep the readout; a mouse leaving clears it.
+              if (e.pointerType !== "touch") setPointer(null);
+            }}
+            onPointerCancel={() => setPointer(null)}
+          >
             <ResponsiveContainer>
               <ComposedChart
                 data={rows}
-                margin={{ top: 6, right: 0, left: 0, bottom: 0 }}
-                onMouseMove={handleMove}
-                onMouseLeave={() => setActiveIndex(null)}
+                margin={{ top: PAD_TOP, right: 0, left: 0, bottom: 0 }}
               >
                 <defs>
                   <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
@@ -399,7 +430,7 @@ export function PriceChart({ ticker, dark }: Props) {
                   minTickGap={34}
                   tickMargin={6}
                   interval="preserveStartEnd"
-                  height={18}
+                  height={X_AXIS_H}
                 />
                 <YAxis
                   orientation="right"
@@ -408,15 +439,8 @@ export function PriceChart({ ticker, dark }: Props) {
                   tickFormatter={(v: number) => formatPriceAxis(v, ticker)}
                   tickLine={false}
                   axisLine={false}
-                  width={kr ? 48 : 38}
+                  width={yAxisWidth}
                   tickCount={4}
-                />
-
-                <Tooltip
-                  cursor={{ stroke: c.cursor, strokeWidth: 1, strokeDasharray: "3 3" }}
-                  content={<PriceTooltip ticker={ticker} colors={c} />}
-                  wrapperStyle={{ outline: "none", zIndex: 5 }}
-                  isAnimationActive={false}
                 />
 
                 <Area
@@ -426,12 +450,7 @@ export function PriceChart({ ticker, dark }: Props) {
                   strokeWidth={2.2}
                   fill="url(#priceFill)"
                   dot={false}
-                  activeDot={{
-                    r: 3.5,
-                    fill: c.close,
-                    stroke: c.dotRing,
-                    strokeWidth: 2,
-                  }}
+                  activeDot={false}
                   isAnimationActive={false}
                 />
                 <Line
@@ -466,6 +485,50 @@ export function PriceChart({ ticker, dark }: Props) {
                 />
               </ComposedChart>
             </ResponsiveContainer>
+
+            {/* Crosshair + readout, drawn over the chart for mouse and touch alike */}
+            {pointer && focus && (() => {
+              const plotH = CHART_H - PAD_TOP - X_AXIS_H;
+              const [dMin, dMax] = domain;
+              const span = dMax - dMin || 1;
+              const dotY =
+                PAD_TOP + (1 - (focus.close - dMin) / span) * plotH;
+              const flip = pointer.x > yAxisWidth + 130;
+              return (
+                <>
+                  <div
+                    className="pointer-events-none absolute top-0 z-[1] w-0 border-l border-dashed"
+                    style={{
+                      left: pointer.x,
+                      top: PAD_TOP,
+                      height: plotH,
+                      borderColor: c.cursor,
+                    }}
+                  />
+                  <div
+                    className="pointer-events-none absolute z-[2] h-[7px] w-[7px] rounded-full"
+                    style={{
+                      left: pointer.x - 3.5,
+                      top: dotY - 3.5,
+                      backgroundColor: c.close,
+                      boxShadow: `0 0 0 2px ${c.dotRing}`,
+                    }}
+                  />
+                  <div
+                    className="pointer-events-none absolute z-[3]"
+                    style={{
+                      left: pointer.x,
+                      top: 6,
+                      transform: flip
+                        ? "translateX(calc(-100% - 12px))"
+                        : "translateX(12px)",
+                    }}
+                  >
+                    <Readout datum={focus} ticker={ticker} colors={c} />
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -478,34 +541,15 @@ export function PriceChart({ ticker, dark }: Props) {
   );
 }
 
-/** Recharts hands back `activeTooltipIndex` as number | string | undefined. */
-function toIndex(state: { activeTooltipIndex?: unknown } | null | undefined): number | null {
-  const raw = state?.activeTooltipIndex;
-  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
-  if (typeof raw === "string") {
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-
-interface TooltipRow {
-  key: "close" | "ma5" | "ma20" | "ma40";
-  label: string;
-  color: string;
-}
-
-interface PriceTooltipProps {
-  active?: boolean;
-  payload?: { payload?: ChartDatum }[];
+interface ReadoutProps {
+  datum: ChartDatum;
   ticker: string;
   colors: ReturnType<typeof palette>;
 }
 
-function PriceTooltip({ active, payload, ticker, colors }: PriceTooltipProps) {
-  const datum = payload?.[0]?.payload;
-  if (!active || !datum) return null;
-  const rows: TooltipRow[] = [
+/** Floating card listing the hovered day's close and each moving average. */
+function Readout({ datum, ticker, colors }: ReadoutProps) {
+  const rowsInfo: { key: "close" | "ma5" | "ma20" | "ma40"; label: string; color: string }[] = [
     { key: "close", label: isKoreanTicker(ticker) ? "종가" : "주가", color: colors.close },
     { key: "ma5", label: "5일선", color: colors.ma5 },
     { key: "ma20", label: "20일선", color: colors.ma20 },
@@ -527,7 +571,7 @@ function PriceTooltip({ active, payload, ticker, colors }: PriceTooltipProps) {
         {datum.date.replace(/-/g, ".")}
       </div>
       <div className="space-y-0.5">
-        {rows.map((r) => (
+        {rowsInfo.map((r) => (
           <div key={r.key} className="flex items-center gap-1.5 whitespace-nowrap">
             <span
               className="h-1.5 w-1.5 rounded-full"
