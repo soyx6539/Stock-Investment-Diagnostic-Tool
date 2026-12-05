@@ -470,9 +470,9 @@ export function PriceChart({ ticker, dark }: Props) {
         )}
       </div>
 
-      <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-400 dark:text-slate-500">
-        최근 {Math.min(period, rows.length) || period}거래일 · 이동평균은 종가 기준
-        (5·20·40일) · 차트를 터치하거나 마우스를 올리면 그날의 값이 표시됩니다.
+      <p className="mt-1.5 break-keep text-[10.5px] leading-relaxed text-slate-400 dark:text-slate-500">
+        최근 {Math.min(period, rows.length) || period}거래일 기준 · 이동평균은 종가
+        기준(5·20·40일) · 차트를 터치하거나 마우스를 올리면 그날의 값이 보입니다.
       </p>
     </section>
   );

@@ -21,3 +21,6 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# verification screenshots / scripts (local evidence only)
+shots/
