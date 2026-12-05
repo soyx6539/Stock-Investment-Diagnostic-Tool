@@ -122,14 +122,20 @@ function dateLabel(iso: string): string {
   return iso.length >= 10 ? `${iso.slice(5, 7)}.${iso.slice(8, 10)}` : iso;
 }
 
-/** 1 / 2 / 2.5 / 5 × 10^n — keeps the right-hand price labels round. */
-function niceStep(span: number, intervals: number): number {
-  const raw = span / Math.max(1, intervals);
-  if (!Number.isFinite(raw) || raw <= 0) return 1;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const norm = raw / mag;
-  const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
-  return mult * mag;
+/** A tick step (1 / 2 / 2.5 / 5 × 10^n) whose label count lands near `target`. */
+function niceStep(span: number, target: number): number {
+  if (!Number.isFinite(span) || span <= 0) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(span / target)));
+  let best: { step: number; score: number } | null = null;
+  for (const m of [1, 2, 2.5, 5, 10]) {
+    const step = m * mag;
+    const count = span / step;
+    if (count < 2) continue;
+    // Prefer a label count close to the target, and avoid crowding the axis.
+    const score = Math.abs(count - target) + (count < 3 ? 2 : 0);
+    if (!best || score < best.score) best = { step, score };
+  }
+  return best ? best.step : mag;
 }
 
 function palette(dark: boolean) {
@@ -291,9 +297,7 @@ export function PriceChart({ ticker, dark }: Props) {
     const max = hi + pad;
     // The axis is padded to the data (not snapped out to round numbers), so the
     // candles use the full height; the labels are round values inside it.
-    let step = niceStep(max - min, 5);
-    if ((max - min) / step > 6) step *= 2;
-    if ((max - min) / step < 2) step /= 2;
+    const step = niceStep(max - min, 5);
     const out: number[] = [];
     for (
       let v = Math.ceil(min / step) * step, guard = 0;
