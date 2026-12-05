@@ -10,6 +10,7 @@ import { formatPrice, koreanMarketName } from "@/lib/format";
 import { ScoreWave } from "@/components/ScoreWave";
 import { CategoryCards } from "@/components/CategoryCards";
 import { HistoryChart } from "@/components/HistoryChart";
+import { PriceChart } from "@/components/PriceChart";
 import { HistoryTable } from "@/components/HistoryTable";
 import { ChangeText, TickerAvatar } from "@/components/StockCard";
 
@@ -269,6 +270,7 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
             )}
           </section>
 
+          <PriceChart ticker={stock.ticker} dark={dark} />
           <HistoryChart history={history} dark={dark} ticker={stock.ticker} />
           <HistoryTable history={history} ticker={stock.ticker} />
 

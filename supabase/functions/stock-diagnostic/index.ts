@@ -297,24 +297,48 @@ Deno.serve(async (req) => {
     let baseIndex: string | null = null;
     let isLeverage = false;
     let persist = false;
+    let mode: string | null = null;
 
     if (req.method === "GET") {
       ticker = url.searchParams.get("ticker");
       baseIndex = url.searchParams.get("base_index");
       isLeverage = url.searchParams.get("is_leverage") === "true";
       persist = url.searchParams.get("persist") === "true";
+      mode = url.searchParams.get("mode") ?? url.searchParams.get("action");
     } else if (req.method === "POST") {
       const body = await req.json();
       ticker = body.ticker;
       baseIndex = body.base_index ?? null;
       isLeverage = !!body.is_leverage;
       persist = !!body.persist;
+      mode = body.mode ?? body.action ?? null;
     }
 
     if (!ticker) {
       return new Response(
         JSON.stringify({ error: "ticker is required" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Chart mode — price history only, for the price/MA chart in the detail
+    // sheet. Scoring is untouched: this branch returns before computeScore and
+    // never writes to the database. ~1 year of daily closes is enough for the
+    // frontend to draw MA5/MA20/MA40 continuously even at the start of a
+    // 120-trading-day window (120 + 39 lookback days).
+    if (mode === "chart" || mode === "candles") {
+      const candles = await fetchCandles(ticker, "1y");
+      const closes = candles.map((c) => ({ date: c.date, close: c.close }));
+      return new Response(
+        JSON.stringify({
+          ticker,
+          range: "1y",
+          interval: "1d",
+          count: closes.length,
+          asOf: closes.length ? closes[closes.length - 1].date : null,
+          candles: closes,
+        }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
