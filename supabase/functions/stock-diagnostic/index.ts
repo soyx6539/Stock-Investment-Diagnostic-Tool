@@ -321,22 +321,29 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Chart mode — price history only, for the price/MA chart in the detail
+    // Chart mode — daily OHLC history for the candlestick chart in the detail
     // sheet. Scoring is untouched: this branch returns before computeScore and
-    // never writes to the database. ~1 year of daily closes is enough for the
+    // never writes to the database. ~1 year of daily bars is enough for the
     // frontend to draw MA5/MA20/MA40 continuously even at the start of a
     // 120-trading-day window (120 + 39 lookback days).
     if (mode === "chart" || mode === "candles") {
       const candles = await fetchCandles(ticker, "1y");
-      const closes = candles.map((c) => ({ date: c.date, close: c.close }));
+      const bars = candles.map((c) => ({
+        date: c.date,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      }));
       return new Response(
         JSON.stringify({
           ticker,
           range: "1y",
           interval: "1d",
-          count: closes.length,
-          asOf: closes.length ? closes[closes.length - 1].date : null,
-          candles: closes,
+          count: bars.length,
+          asOf: bars.length ? bars[bars.length - 1].date : null,
+          candles: bars,
         }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );

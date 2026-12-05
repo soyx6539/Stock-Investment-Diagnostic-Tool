@@ -1,39 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { AlertCircle, Loader2, RotateCw } from "lucide-react";
 import { EDGE_FUNCTION_URL } from "@/lib/supabase";
-import {
-  formatPrice,
-  formatPriceAxis,
-  isKoreanTicker,
-} from "@/lib/format";
+import { formatPrice, formatPriceAxis, isKoreanTicker } from "@/lib/format";
 
 /**
- * Toss-style price chart: close price plus MA5 / MA20 / MA40, with 30 / 60 /
- * 120 trading-day windows.
+ * Toss-style daily candlestick chart (OHLC) with MA5 / MA20 / MA40, over a
+ * 30 / 60 / 120 trading-day window.
  *
- * The Edge Function returns ~1 year of daily closes (about 250 trading days),
- * so the moving averages are computed over that whole series and only then
- * sliced — the 40-day line is continuous from the very first point of the
- * 120-day window instead of starting a month in.
+ * The candles are drawn as plain SVG rather than through Recharts: a candle
+ * needs a wick (low→high) and a body (open→close) in the same slot, and the
+ * body width has to shrink fluidly as the window grows (30 → 120 bars). Owning
+ * the geometry also keeps the crosshair readout pixel-aligned with the candles.
+ *
+ * The Edge Function returns ~1 year of daily bars (about 250 trading days), so
+ * the moving averages are computed over the whole series and only then sliced —
+ * the 40-day line is continuous from the very first point of the 120-day window
+ * instead of starting a month in.
  */
 
 interface Candle {
   date: string;
+  open: number;
+  high: number;
+  low: number;
   close: number;
 }
 
-interface ChartDatum {
-  date: string;
-  close: number;
+interface ChartDatum extends Candle {
   ma5: number | null;
   ma20: number | null;
   ma40: number | null;
@@ -44,14 +37,49 @@ type Period = 30 | 60 | 120;
 const PERIODS: Period[] = [30, 60, 120];
 const DEFAULT_PERIOD: Period = 60;
 
-/** Chart box geometry — shared by the chart and the crosshair overlay. */
-const CHART_H = 228;
-const PAD_TOP = 6;
-const X_AXIS_H = 18;
+/** Chart box geometry — shared by the SVG plot and the crosshair overlay. */
+const CHART_H = 244;
+const PAD_TOP = 8;
+const X_AXIS_H = 20;
+const PLOT_H = CHART_H - PAD_TOP - X_AXIS_H;
 
-/** One ticker's candles stay warm for this long, so reopening a sheet is instant. */
+/** One ticker's bars stay warm for this long, so reopening a sheet is instant. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const candleCache = new Map<string, { at: number; candles: Candle[] }>();
+
+function num(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Accepts the OHLC payload; if an older Edge Function deployment still answers
+ * with closes only, the bar is rebuilt from the previous close so the chart
+ * keeps working (and simply looks like the close-based chart until the deploy
+ * lands).
+ */
+function toCandles(raw: unknown, prevClose: number | null): Candle[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Candle[] = [];
+  let last: number | null = prevClose;
+  for (const item of raw) {
+    const row = item as Record<string, unknown>;
+    if (typeof row.date !== "string") continue;
+    const close = num(row.close);
+    if (close == null) continue;
+    const open = num(row.open) ?? last ?? close;
+    const high = num(row.high) ?? Math.max(open, close);
+    const low = num(row.low) ?? Math.min(open, close);
+    out.push({
+      date: row.date,
+      open,
+      high: Math.max(high, open, close),
+      low: Math.min(low, open, close),
+      close,
+    });
+    last = close;
+  }
+  return out;
+}
 
 async function loadCandles(ticker: string): Promise<Candle[]> {
   const hit = candleCache.get(ticker);
@@ -71,15 +99,7 @@ async function loadCandles(ticker: string): Promise<Candle[]> {
     throw new Error(body.error ?? `차트 조회 실패 (${res.status})`);
   }
   const body = await res.json();
-  const raw: unknown = body?.candles;
-  const candles: Candle[] = Array.isArray(raw)
-    ? raw
-        .map((c) => c as { date?: unknown; close?: unknown })
-        .filter(
-          (c) => typeof c.date === "string" && typeof c.close === "number"
-        )
-        .map((c) => ({ date: c.date as string, close: c.close as number }))
-    : [];
+  const candles = toCandles(body?.candles, null);
   if (candles.length === 0) throw new Error("차트 데이터가 비어 있습니다.");
   candleCache.set(ticker, { at: Date.now(), candles });
   return candles;
@@ -102,10 +122,14 @@ function dateLabel(iso: string): string {
   return iso.length >= 10 ? `${iso.slice(5, 7)}.${iso.slice(8, 10)}` : iso;
 }
 
-interface SeriesMeta {
-  key: "close" | "ma5" | "ma20" | "ma40";
-  label: string;
-  color: string;
+/** 1 / 2 / 2.5 / 5 × 10^n — keeps the right-hand price labels round. */
+function niceStep(span: number, intervals: number): number {
+  const raw = span / Math.max(1, intervals);
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  return mult * mag;
 }
 
 function palette(dark: boolean) {
@@ -113,34 +137,36 @@ function palette(dark: boolean) {
     ? {
         grid: "#1E293B",
         axis: "#64748B",
-        close: "#60A5FA",
-        closeFillTop: "rgba(96,165,250,0.22)",
-        closeFillBottom: "rgba(96,165,250,0)",
+        up: "#FF5B6A",
+        down: "#4A8DFF",
+        flat: "#94A3B8",
         ma5: "#FBBF24",
         ma20: "#34D399",
         ma40: "#A78BFA",
         cursor: "#475569",
+        pillBg: "#334155",
+        pillText: "#F8FAFC",
         tooltipBg: "rgba(15,23,42,0.96)",
         tooltipBorder: "#334155",
         tooltipTitle: "#E2E8F0",
         tooltipMuted: "#94A3B8",
-        dotRing: "#0F172A",
       }
     : {
         grid: "#EEF2F7",
         axis: "#94A3B8",
-        close: "#2563EB",
-        closeFillTop: "rgba(37,99,235,0.16)",
-        closeFillBottom: "rgba(37,99,235,0)",
+        up: "#F04452",
+        down: "#3182F6",
+        flat: "#94A3B8",
         ma5: "#F59E0B",
         ma20: "#10B981",
         ma40: "#8B5CF6",
         cursor: "#CBD5E1",
+        pillBg: "#0F172A",
+        pillText: "#FFFFFF",
         tooltipBg: "rgba(255,255,255,0.98)",
         tooltipBorder: "#E2E8F0",
         tooltipTitle: "#0F172A",
         tooltipMuted: "#64748B",
-        dotRing: "#FFFFFF",
       };
 }
 
@@ -154,9 +180,10 @@ export function PriceChart({ ticker, dark }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
-  // Crosshair readout. Kept in state here (not in Recharts) so a finger tap,
-  // a drag and a mouse hover all behave the same.
+  // Crosshair readout. Kept in state here (not in the SVG chart) so a finger
+  // tap, a drag and a mouse hover all behave the same.
   const [pointer, setPointer] = useState<{ idx: number; x: number } | null>(null);
+  const [plotW, setPlotW] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const alive = useRef(true);
@@ -190,6 +217,18 @@ export function PriceChart({ ticker, dark }: Props) {
     };
   }, [ticker, reloadKey]);
 
+  /** Track the plot's pixel width so candle slots can flex with the window. */
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setPlotW(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading, error]);
+
   const retry = useCallback(() => {
     candleCache.delete(ticker);
     setReloadKey((k) => k + 1);
@@ -197,7 +236,8 @@ export function PriceChart({ ticker, dark }: Props) {
 
   const c = palette(dark);
   const kr = isKoreanTicker(ticker);
-  const yAxisWidth = kr ? 48 : 38;
+  const yAxisWidth = kr ? 46 : 38;
+  const plotAreaW = Math.max(0, plotW - yAxisWidth);
 
   const series = useMemo<ChartDatum[]>(() => {
     if (candles.length === 0) return [];
@@ -206,8 +246,7 @@ export function PriceChart({ ticker, dark }: Props) {
     const ma20 = movingAverage(closes, 20);
     const ma40 = movingAverage(closes, 40);
     return candles.map((row, i) => ({
-      date: row.date,
-      close: row.close,
+      ...row,
       ma5: ma5[i],
       ma20: ma20[i],
       ma40: ma40[i],
@@ -218,13 +257,6 @@ export function PriceChart({ ticker, dark }: Props) {
     () => (series.length <= period ? series : series.slice(-period)),
     [series, period]
   );
-
-  const meta: SeriesMeta[] = [
-    { key: "close", label: kr ? "종가" : "주가", color: c.close },
-    { key: "ma5", label: "5일", color: c.ma5 },
-    { key: "ma20", label: "20일", color: c.ma20 },
-    { key: "ma40", label: "40일", color: c.ma40 },
-  ];
 
   const focusedIndex =
     pointer != null && pointer.idx >= 0 && pointer.idx < rows.length
@@ -238,48 +270,123 @@ export function PriceChart({ ticker, dark }: Props) {
       : null;
   const hovering = pointer != null && focus != null;
 
-  const domain = useMemo<[number, number]>(() => {
+  /** Nice round min/max that still covers every wick and every MA point. */
+  const { dMin, dMax, ticks } = useMemo(() => {
     const values: number[] = [];
     for (const row of rows) {
-      for (const key of ["close", "ma5", "ma20", "ma40"] as const) {
+      values.push(row.low, row.high);
+      for (const key of ["ma5", "ma20", "ma40"] as const) {
         const v = row[key];
         if (v != null && Number.isFinite(v)) values.push(v);
       }
     }
-    if (values.length === 0) return [0, 100];
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const pad = (max - min) * 0.08 || Math.abs(max) * 0.02 || 1;
-    return [min - pad, max + pad];
+    if (values.length === 0) {
+      return { dMin: 0, dMax: 100, ticks: [0, 25, 50, 75, 100] };
+    }
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    const span = hi - lo;
+    const pad = span > 0 ? span * 0.06 : Math.abs(hi) * 0.01 || 1;
+    const step = niceStep(span + pad * 2, 4);
+    const min = Math.floor((lo - pad) / step) * step;
+    let max = Math.ceil((hi + pad) / step) * step;
+    if (max <= min) max = min + step;
+    const out: number[] = [];
+    // Guard against float noise piling up an extra tick at the edge.
+    for (let v = min, guard = 0; v <= max + step * 1e-6 && guard < 12; v += step, guard++) {
+      out.push(Number(v.toFixed(6)));
+    }
+    return { dMin: min, dMax: max, ticks: out };
   }, [rows]);
+
+  const step = rows.length > 0 ? plotAreaW / rows.length : 0;
+  const centerX = useCallback((i: number) => (i + 0.5) * step, [step]);
+  const yOf = useCallback(
+    (value: number) => {
+      const span = dMax - dMin || 1;
+      return PAD_TOP + (1 - (value - dMin) / span) * PLOT_H;
+    },
+    [dMin, dMax]
+  );
+
+  /** Body width follows the slot: fat at 30 bars, still visible at 120. */
+  const bodyW = Math.max(1.5, Math.min(step * 0.66, 15));
+  const wickW = Math.max(1, Math.min(1.4, step * 0.18));
 
   /** Maps a pointer x onto the nearest trading day inside the plot area. */
   const trackPointer = useCallback(
     (clientX: number) => {
       const el = wrapRef.current;
-      if (!el || rows.length === 0) return;
+      if (!el || rows.length === 0 || plotAreaW <= 0) return;
       const rect = el.getBoundingClientRect();
       const left = rect.left;
-      const right = rect.right - yAxisWidth;
-      if (right <= left) return;
+      const right = rect.left + plotAreaW;
       if (clientX < left - 12 || clientX > right + 12) return;
       const x = Math.min(Math.max(clientX, left), right);
-      const ratio = (x - left) / (right - left);
-      const idx = Math.round(ratio * (rows.length - 1));
+      const ratio = (x - left) / plotAreaW;
+      const idx = Math.floor(ratio * rows.length);
       setPointer({
         idx: Math.min(Math.max(idx, 0), rows.length - 1),
         x: x - rect.left,
       });
     },
-    [rows.length, yAxisWidth]
+    [rows.length, plotAreaW]
   );
+
+  const maPath = useCallback(
+    (key: "ma5" | "ma20" | "ma40") => {
+      let d = "";
+      let started = false;
+      rows.forEach((row, i) => {
+        const v = row[key];
+        if (v == null || !Number.isFinite(v)) {
+          started = false;
+          return;
+        }
+        d += `${started ? "L" : "M"}${centerX(i).toFixed(2)} ${yOf(v).toFixed(2)}`;
+        started = true;
+      });
+      return d;
+    },
+    [rows, centerX, yOf]
+  );
+
+  /** 4 evenly spread date labels (first / last pinned to the plot edges). */
+  const xLabels = useMemo(() => {
+    if (rows.length === 0 || plotAreaW <= 0) return [];
+    const count = Math.min(4, rows.length);
+    const idxs = Array.from({ length: count }, (_, k) =>
+      Math.round((k * (rows.length - 1)) / Math.max(1, count - 1))
+    );
+    return idxs.map((i, k) => ({
+      idx: i,
+      text: dateLabel(rows[i].date),
+      anchor: k === 0 ? "start" : k === count - 1 ? "end" : "middle",
+      x: k === 0 ? 0 : k === count - 1 ? plotAreaW : centerX(i),
+    }));
+  }, [rows, plotAreaW, centerX]);
+
+  const focusColor =
+    focus == null
+      ? c.flat
+      : focus.close > focus.open
+        ? c.up
+        : focus.close < focus.open
+          ? c.down
+          : c.flat;
+
+  const maLegend = [
+    { key: "ma5" as const, label: "5일", color: c.ma5 },
+    { key: "ma20" as const, label: "20일", color: c.ma20 },
+    { key: "ma40" as const, label: "40일", color: c.ma40 },
+  ];
 
   return (
     <section className="surface p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            주가 · 이동평균선
+            일봉 · 이동평균선
           </h2>
           {focus ? (
             <>
@@ -291,8 +398,8 @@ export function PriceChart({ ticker, dark }: Props) {
                   <span
                     className={`text-[12px] font-bold tabular-nums ${
                       changePct >= 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-blue-600 dark:text-blue-400"
                     }`}
                   >
                     {changePct >= 0 ? "▲" : "▼"} {Math.abs(changePct).toFixed(2)}%
@@ -339,42 +446,79 @@ export function PriceChart({ ticker, dark }: Props) {
         </div>
       </div>
 
-      {/* 범례 + 현재값 (호버 중에는 그 날짜의 값) */}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {meta.map((m) => {
-          const value = focus ? focus[m.key] : null;
-          return (
-            <span
-              key={m.key}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-white px-2 py-[3px] text-[11px] tabular-nums dark:border-slate-700/70 dark:bg-slate-900"
-            >
-              <span
-                className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
-                style={{ backgroundColor: m.color }}
-              />
-              <span className="font-medium text-slate-500 dark:text-slate-400">
-                {m.label}
-              </span>
-              <span className="font-bold text-slate-800 dark:text-slate-100">
+      {/* 선택한 날의 시·고·저·종 + 이동평균 범례 */}
+      <div className="mt-3 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums">
+          {(
+            [
+              ["시가", focus?.open, "text-slate-500 dark:text-slate-400"],
+              ["고가", focus?.high, "text-slate-500 dark:text-slate-400"],
+              ["저가", focus?.low, "text-slate-500 dark:text-slate-400"],
+            ] as const
+          ).map(([label, value, cls]) => (
+            <span key={label} className="inline-flex items-baseline gap-1">
+              <span className="font-medium text-slate-400 dark:text-slate-500">{label}</span>
+              <span className={`font-bold ${cls}`}>
                 {value != null ? formatPrice(value, ticker) : "—"}
               </span>
             </span>
-          );
-        })}
+          ))}
+          <span className="inline-flex items-baseline gap-1">
+            <span className="font-medium text-slate-400 dark:text-slate-500">종가</span>
+            <span
+              className="font-bold"
+              style={{
+                color:
+                  focus == null
+                    ? undefined
+                    : focus.close > focus.open
+                      ? c.up
+                      : focus.close < focus.open
+                        ? c.down
+                        : undefined,
+              }}
+            >
+              {focus ? formatPrice(focus.close, ticker) : "—"}
+            </span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {maLegend.map((m) => {
+            const value = focus ? focus[m.key] : null;
+            return (
+              <span
+                key={m.key}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-white px-2 py-[3px] text-[11px] tabular-nums dark:border-slate-700/70 dark:bg-slate-900"
+              >
+                <span
+                  className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
+                  style={{ backgroundColor: m.color }}
+                />
+                <span className="font-medium text-slate-500 dark:text-slate-400">
+                  {m.label}선
+                </span>
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  {value != null ? formatPrice(value, ticker) : "—"}
+                </span>
+              </span>
+            );
+          })}
+        </div>
       </div>
 
       <div className="relative mt-2.5">
         {loading && (
-          <div className="flex h-[228px] flex-col items-center justify-center gap-2 rounded-2xl bg-slate-50/70 dark:bg-slate-950/30">
+          <div className="flex h-[244px] flex-col items-center justify-center gap-2 rounded-2xl bg-slate-50/70 dark:bg-slate-950/30">
             <Loader2 className="h-4 w-4 animate-spin text-brand-500" />
             <span className="text-[11px] text-slate-400 dark:text-slate-500">
-              주가 차트를 불러오는 중…
+              일봉 차트를 불러오는 중…
             </span>
           </div>
         )}
 
         {!loading && error && (
-          <div className="flex h-[228px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 text-center dark:border-slate-700">
+          <div className="flex h-[244px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 text-center dark:border-slate-700">
             <AlertCircle className="h-5 w-5 text-slate-300 dark:text-slate-600" />
             <p className="text-[11.5px] leading-relaxed text-slate-400 dark:text-slate-500">
               {error}
@@ -393,7 +537,7 @@ export function PriceChart({ ticker, dark }: Props) {
           <div
             ref={wrapRef}
             style={{ width: "100%", height: CHART_H }}
-            className="relative touch-pan-y select-none [&_.recharts-wrapper]:outline-none [&_svg]:outline-none"
+            className="relative touch-pan-y select-none"
             onPointerMove={(e) => trackPointer(e.clientX)}
             onPointerDown={(e) => trackPointer(e.clientX)}
             onPointerLeave={(e) => {
@@ -402,131 +546,180 @@ export function PriceChart({ ticker, dark }: Props) {
             }}
             onPointerCancel={() => setPointer(null)}
           >
-            <ResponsiveContainer>
-              <ComposedChart
-                data={rows}
-                margin={{ top: PAD_TOP, right: 0, left: 0, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={c.closeFillTop} />
-                    <stop offset="100%" stopColor={c.closeFillBottom} />
-                  </linearGradient>
-                </defs>
+            <svg
+              width="100%"
+              height={CHART_H}
+              role="img"
+              aria-label={`${ticker} 일봉 차트`}
+            >
+              {/* 가로 보조선 + 우측 가격축 (세로 격자 없음) */}
+              {ticks.map((t) => {
+                const y = yOf(t);
+                if (y < PAD_TOP - 0.5 || y > PAD_TOP + PLOT_H + 0.5) return null;
+                return (
+                  <g key={t}>
+                    <line
+                      x1={0}
+                      x2={plotAreaW}
+                      y1={y}
+                      y2={y}
+                      stroke={c.grid}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={plotAreaW + 5}
+                      y={y}
+                      dy="0.32em"
+                      fill={c.axis}
+                      fontSize={10}
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {formatPriceAxis(t, ticker)}
+                    </text>
+                  </g>
+                );
+              })}
 
-                {/* 세로 격자 없이 아주 연한 가로선만 */}
-                <CartesianGrid
-                  vertical={false}
-                  stroke={c.grid}
-                  strokeDasharray="0"
-                />
+              {/* 캔들 — 양봉 빨강 / 음봉 파랑, 도지도 1.2px 선으로 남긴다 */}
+              {rows.map((row, i) => {
+                const up = row.close > row.open;
+                const down = row.close < row.open;
+                const color = up ? c.up : down ? c.down : c.flat;
+                const x = centerX(i);
+                const yHigh = yOf(row.high);
+                const yLow = yOf(row.low);
+                const bodyTop = yOf(Math.max(row.open, row.close));
+                const bodyBottom = yOf(Math.min(row.open, row.close));
+                const bodyH = Math.max(1.2, bodyBottom - bodyTop);
+                return (
+                  <g key={row.date}>
+                    <line
+                      x1={x}
+                      x2={x}
+                      y1={yHigh}
+                      y2={yLow}
+                      stroke={color}
+                      strokeWidth={wickW}
+                      shapeRendering="crispEdges"
+                    />
+                    <rect
+                      x={x - bodyW / 2}
+                      y={bodyTop}
+                      width={bodyW}
+                      height={bodyH}
+                      fill={color}
+                      shapeRendering="crispEdges"
+                    />
+                  </g>
+                );
+              })}
 
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={dateLabel}
-                  tick={{ fill: c.axis, fontSize: 10 }}
-                  tickLine={false}
-                  axisLine={false}
-                  minTickGap={34}
-                  tickMargin={6}
-                  interval="preserveStartEnd"
-                  height={X_AXIS_H}
-                />
-                <YAxis
-                  orientation="right"
-                  domain={domain}
-                  tick={{ fill: c.axis, fontSize: 10 }}
-                  tickFormatter={(v: number) => formatPriceAxis(v, ticker)}
-                  tickLine={false}
-                  axisLine={false}
-                  width={yAxisWidth}
-                  tickCount={4}
-                />
+              {/* 이동평균선 — 캔들 위에 얇게 */}
+              {maLegend.map((m) => {
+                const d = maPath(m.key);
+                if (!d) return null;
+                return (
+                  <path
+                    key={m.key}
+                    d={d}
+                    fill="none"
+                    stroke={m.color}
+                    strokeWidth={1.5}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    opacity={0.95}
+                  />
+                );
+              })}
 
-                <Area
-                  type="monotone"
-                  dataKey="close"
-                  stroke={c.close}
-                  strokeWidth={2.2}
-                  fill="url(#priceFill)"
-                  dot={false}
-                  activeDot={false}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="ma5"
-                  stroke={c.ma5}
-                  strokeWidth={1.3}
-                  dot={false}
-                  activeDot={false}
-                  connectNulls
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="ma20"
-                  stroke={c.ma20}
-                  strokeWidth={1.3}
-                  dot={false}
-                  activeDot={false}
-                  connectNulls
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="ma40"
-                  stroke={c.ma40}
-                  strokeWidth={1.3}
-                  dot={false}
-                  activeDot={false}
-                  connectNulls
-                  isAnimationActive={false}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
+              {/* 날짜축 */}
+              {xLabels.map((l) => (
+                <text
+                  key={`${l.idx}-${l.text}`}
+                  x={l.x}
+                  y={CHART_H - 5}
+                  textAnchor={l.anchor}
+                  fill={c.axis}
+                  fontSize={10}
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {l.text}
+                </text>
+              ))}
 
-            {/* Crosshair + readout, drawn over the chart for mouse and touch alike */}
+              {/* 크로스헤어: 세로선 + 그날 종가 가로선 + 우측 가격 표시 */}
+              {pointer && focus && plotAreaW > 0 && (() => {
+                const x = centerX(focusedIndex);
+                const y = yOf(focus.close);
+                return (
+                  <g pointerEvents="none">
+                    <line
+                      x1={x}
+                      x2={x}
+                      y1={PAD_TOP}
+                      y2={PAD_TOP + PLOT_H}
+                      stroke={c.cursor}
+                      strokeWidth={1}
+                      strokeDasharray="3 3"
+                    />
+                    <line
+                      x1={0}
+                      x2={plotAreaW}
+                      y1={y}
+                      y2={y}
+                      stroke={c.cursor}
+                      strokeWidth={1}
+                      strokeDasharray="3 3"
+                    />
+                    <g>
+                      <rect
+                        x={plotAreaW + 1}
+                        y={y - 8}
+                        width={yAxisWidth - 2}
+                        height={16}
+                        rx={3}
+                        fill={c.pillBg}
+                      />
+                      <text
+                        x={plotAreaW + 1 + (yAxisWidth - 2) / 2}
+                        y={y}
+                        dy="0.32em"
+                        textAnchor="middle"
+                        fill={c.pillText}
+                        fontSize={9.5}
+                        fontWeight={700}
+                        style={{ fontVariantNumeric: "tabular-nums" }}
+                      >
+                        {formatPriceAxis(focus.close, ticker)}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })()}
+            </svg>
+
+            {/* Crosshair readout card, drawn in HTML so it can flip near the edge */}
             {pointer && focus && (() => {
-              const plotH = CHART_H - PAD_TOP - X_AXIS_H;
-              const [dMin, dMax] = domain;
-              const span = dMax - dMin || 1;
-              const dotY =
-                PAD_TOP + (1 - (focus.close - dMin) / span) * plotH;
-              const flip = pointer.x > yAxisWidth + 130;
+              const x = centerX(focusedIndex);
+              const flip = x > plotAreaW - 130;
               return (
-                <>
-                  <div
-                    className="pointer-events-none absolute top-0 z-[1] w-0 border-l border-dashed"
-                    style={{
-                      left: pointer.x,
-                      top: PAD_TOP,
-                      height: plotH,
-                      borderColor: c.cursor,
-                    }}
+                <div
+                  className="pointer-events-none absolute z-[3]"
+                  style={{
+                    left: x,
+                    top: 2,
+                    transform: flip
+                      ? "translateX(calc(-100% - 10px))"
+                      : "translateX(10px)",
+                  }}
+                >
+                  <Readout
+                    datum={focus}
+                    ticker={ticker}
+                    colors={c}
+                    directionColor={focusColor}
                   />
-                  <div
-                    className="pointer-events-none absolute z-[2] h-[7px] w-[7px] rounded-full"
-                    style={{
-                      left: pointer.x - 3.5,
-                      top: dotY - 3.5,
-                      backgroundColor: c.close,
-                      boxShadow: `0 0 0 2px ${c.dotRing}`,
-                    }}
-                  />
-                  <div
-                    className="pointer-events-none absolute z-[3]"
-                    style={{
-                      left: pointer.x,
-                      top: 6,
-                      transform: flip
-                        ? "translateX(calc(-100% - 12px))"
-                        : "translateX(12px)",
-                    }}
-                  >
-                    <Readout datum={focus} ticker={ticker} colors={c} />
-                  </div>
-                </>
+                </div>
               );
             })()}
           </div>
@@ -534,8 +727,9 @@ export function PriceChart({ ticker, dark }: Props) {
       </div>
 
       <p className="mt-1.5 break-keep text-[10.5px] leading-relaxed text-slate-400 dark:text-slate-500">
-        최근 {Math.min(period, rows.length) || period}거래일 기준 · 이동평균은 종가
-        기준(5·20·40일) · 차트를 터치하거나 마우스를 올리면 그날의 값이 보입니다.
+        최근 {Math.min(period, rows.length) || period}거래일 일봉 · 양봉 빨강 / 음봉
+        파랑 · 이동평균은 종가 기준(5·20·40일) · 차트를 터치하거나 마우스를 올리면
+        그날의 시가·고가·저가·종가가 보입니다.
       </p>
     </section>
   );
@@ -545,12 +739,18 @@ interface ReadoutProps {
   datum: ChartDatum;
   ticker: string;
   colors: ReturnType<typeof palette>;
+  directionColor: string;
 }
 
-/** Floating card listing the hovered day's close and each moving average. */
-function Readout({ datum, ticker, colors }: ReadoutProps) {
-  const rowsInfo: { key: "close" | "ma5" | "ma20" | "ma40"; label: string; color: string }[] = [
-    { key: "close", label: isKoreanTicker(ticker) ? "종가" : "주가", color: colors.close },
+/** Floating card listing the hovered day's OHLC and each moving average. */
+function Readout({ datum, ticker, colors, directionColor }: ReadoutProps) {
+  const priceRows = [
+    { label: "시가", value: datum.open },
+    { label: "고가", value: datum.high },
+    { label: "저가", value: datum.low },
+    { label: "종가", value: datum.close },
+  ];
+  const maRows: { key: "ma5" | "ma20" | "ma40"; label: string; color: string }[] = [
     { key: "ma5", label: "5일선", color: colors.ma5 },
     { key: "ma20", label: "20일선", color: colors.ma20 },
     { key: "ma40", label: "40일선", color: colors.ma40 },
@@ -571,7 +771,21 @@ function Readout({ datum, ticker, colors }: ReadoutProps) {
         {datum.date.replace(/-/g, ".")}
       </div>
       <div className="space-y-0.5">
-        {rowsInfo.map((r) => (
+        {priceRows.map((r) => (
+          <div key={r.label} className="flex items-center gap-1.5 whitespace-nowrap">
+            <span style={{ color: colors.tooltipMuted }}>{r.label}</span>
+            <span
+              className="ml-auto pl-2 font-bold tabular-nums"
+              style={{
+                color: r.label === "종가" ? directionColor : colors.tooltipTitle,
+              }}
+            >
+              {formatPrice(r.value, ticker)}
+            </span>
+          </div>
+        ))}
+        <div style={{ borderTop: `1px solid ${colors.tooltipBorder}` }} className="!mt-1.5 pt-1" />
+        {maRows.map((r) => (
           <div key={r.key} className="flex items-center gap-1.5 whitespace-nowrap">
             <span
               className="h-1.5 w-1.5 rounded-full"

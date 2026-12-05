@@ -217,7 +217,7 @@ function App() {
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-[17px] font-extrabold leading-tight tracking-tight sm:text-lg">
-              주식 투자 진단기
+              나만의 투자 진단기
             </h1>
             <p className="hidden truncate text-[11px] text-slate-500 dark:text-slate-400 sm:block">
               레버리지 진입 타이밍 &amp; 누적 점수 대시보드
