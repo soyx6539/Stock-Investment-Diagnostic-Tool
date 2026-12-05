@@ -1,5 +1,5 @@
 /*
- * SOXL 투자 진단기 — minimal service worker.
+ * 나만의 투자 진단기 — minimal service worker.
  *
  * - Navigation requests: network first, fall back to the cached shell so the
  *   app still opens when offline.
@@ -12,7 +12,7 @@
  * the site root and under a sub-path (/Stock-Investment-Diagnostic-Tool/).
  */
 
-const CACHE_NAME = "sidiag-v5";
+const CACHE_NAME = "sidiag-v6";
 const SCOPE = new URL(self.registration.scope);
 const scopeUrl = (path) => new URL(path, SCOPE).toString();
 
