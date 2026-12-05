@@ -20,7 +20,7 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+    @apply bg-canvas text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
     padding-bottom: env(safe-area-inset-bottom);
     overscroll-behavior-y: none;
   }
@@ -29,21 +29,73 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* M3E selects on tap paint a soft wash instead of a hard blue highlight */
+  ::selection {
+    @apply bg-brand-100 text-brand-900;
+  }
 }
 
 @layer components {
   /* Standard panel: white card in light mode, slate panel in dark mode */
   .surface {
-    @apply rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:shadow-none;
+    @apply rounded-squircle border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900 dark:shadow-none;
   }
 
   /* Nested tile inside a panel (metric cards, inputs) */
   .surface-inset {
-    @apply rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/40;
+    @apply rounded-2xl border border-slate-200/70 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/40;
   }
 
   .field {
-    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500;
+    @apply rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-600/10 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950/70;
+  }
+
+  /* ---------------------------------------------------------------------
+   * Stock card (M3E squircle). Lifts and settles with a spring on hover, and
+   * presses in on tap. The score bar inside grows from 0 on first paint.
+   * ------------------------------------------------------------------- */
+  .m3e-card {
+    @apply relative w-full overflow-hidden rounded-squircle border border-slate-200/80 bg-white text-left shadow-card outline-none transition-[transform,box-shadow,border-color,background-color] duration-300 ease-spring hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-card-hover focus-visible:ring-4 focus-visible:ring-brand-600/25 active:translate-y-0 active:scale-[0.985] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none dark:hover:border-brand-500/40 dark:hover:bg-slate-900;
+  }
+
+  /* Selected card keeps a cobalt ring so the open detail stays obvious */
+  .m3e-card-selected {
+    @apply border-brand-600/60 ring-2 ring-brand-600/25 dark:border-brand-500/60 dark:ring-brand-500/25;
+  }
+
+  .m3e-progress {
+    @apply relative h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800;
+  }
+
+  .m3e-progress-fill {
+    @apply h-full rounded-full transition-[width] duration-700 ease-emphasized;
+  }
+
+  /* Status pill: tinted fill + hairline border, the M3E badge shape */
+  .m3e-pill {
+    @apply inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5;
+  }
+
+  /* Segment control (미국 / 한국): a pill tracks the active side in cobalt */
+  .m3e-tabbar {
+    @apply relative grid w-full grid-cols-2 gap-1 rounded-full border border-slate-200/80 bg-slate-100/90 p-1 dark:border-slate-800 dark:bg-slate-900;
+  }
+
+  .m3e-fab {
+    @apply fixed bottom-5 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-squircle bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-fab transition-[transform,box-shadow] duration-300 ease-spring hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/30 active:scale-90 sm:right-6;
+    margin-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Wave gauge palette — light blue crest over cobalt body, deepened at night */
+  .m3e-wave {
+    --wave-top: #7fa8ff;
+    --wave-bottom: #2563eb;
+  }
+
+  .dark .m3e-wave {
+    --wave-top: #3b6ef6;
+    --wave-bottom: #1d4ed8;
   }
 
   /* Standalone iOS/Android keeps the notch out of the header */
@@ -94,6 +146,20 @@
     opacity: 1;
   }
 }
+
+/* Staggered entrance for the cards so the list arrives as a short cascade */
+.m3e-stagger > * {
+  animation: fade-up 0.34s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.m3e-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.m3e-stagger > *:nth-child(2) { animation-delay: 22ms; }
+.m3e-stagger > *:nth-child(3) { animation-delay: 44ms; }
+.m3e-stagger > *:nth-child(4) { animation-delay: 66ms; }
+.m3e-stagger > *:nth-child(5) { animation-delay: 88ms; }
+.m3e-stagger > *:nth-child(6) { animation-delay: 110ms; }
+.m3e-stagger > *:nth-child(7) { animation-delay: 132ms; }
+.m3e-stagger > *:nth-child(8) { animation-delay: 154ms; }
+.m3e-stagger > *:nth-child(n + 9) { animation-delay: 176ms; }
 
 /*
  * Circular theme reveal (View Transitions API).

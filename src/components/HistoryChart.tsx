@@ -51,7 +51,7 @@ export function HistoryChart({ history, dark, ticker }: Props) {
     ? {
         grid: "#1e293b",
         axis: "#94a3b8",
-        score: "#38bdf8",
+        score: "#60A5FA",
         price: "#fb923c",
         tooltipBg: "#0f172a",
         tooltipBorder: "#334155",
@@ -65,7 +65,7 @@ export function HistoryChart({ history, dark, ticker }: Props) {
     : {
         grid: "#e2e8f0",
         axis: "#64748b",
-        score: "#0284c7",
+        score: "#2563EB",
         price: "#ea580c",
         tooltipBg: "#ffffff",
         tooltipBorder: "#e2e8f0",

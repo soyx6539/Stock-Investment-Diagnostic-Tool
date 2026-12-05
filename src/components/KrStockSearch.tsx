@@ -23,7 +23,7 @@ interface Props {
 }
 
 const BADGE: Record<string, string> = {
-  KS: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300",
+  KS: "border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300",
   KQ: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300",
   ETF: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300",
 };
@@ -201,7 +201,7 @@ export function KrStockSearch({
               onClick={() => pick(s)}
               className={`flex w-full items-center gap-2 px-3 py-2.5 text-left transition ${
                 i === active
-                  ? "bg-sky-50 dark:bg-sky-500/10"
+                  ? "bg-brand-50 dark:bg-brand-500/10"
                   : "bg-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60"
               }`}
             >
