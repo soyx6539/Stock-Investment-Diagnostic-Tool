@@ -3,7 +3,6 @@ import { Plus, X, Loader2, ChevronDown } from "lucide-react";
 import { supabase, type StockRow, type DiagnosticResult } from "@/lib/supabase";
 import { KrStockSearch } from "@/components/KrStockSearch";
 import { StockCard } from "@/components/StockCard";
-import { HeroStockCard } from "@/components/HeroStockCard";
 import { krMarketLabel, krSuffix, krTickerOf, type KrStock } from "@/lib/krSearch";
 import {
   KOREAN_TICKER_EXAMPLES,
@@ -149,6 +148,8 @@ export function StockManager({
     pickStock({ code, name: exampleName, market: exampleMarket });
   };
 
+  // Both tabs list every stock the same way: highest total score first.
+  // Array sort is stable, so ties keep the sort_order they were loaded in.
   const sorted = [...visible].sort((a, b) => {
     const da = diagnostics[a.ticker];
     const db = diagnostics[b.ticker];
@@ -156,11 +157,6 @@ export function StockManager({
     const sb = db && db !== "loading" ? db.total : -1;
     return sb - sa;
   });
-
-  // SOXL is the reason the app exists, so on the US tab it always leads as
-  // the full-width hero card instead of taking a slot in the grid.
-  const hero = market === "US" ? sorted.find((s) => s.ticker === "SOXL") : undefined;
-  const gridStocks = hero ? sorted.filter((s) => s.id !== hero.id) : sorted;
 
   return (
     <section className="pb-2">
@@ -184,18 +180,8 @@ export function StockManager({
         </button>
       </div>
 
-      {hero && (
-        <div className="mb-3">
-          <HeroStockCard
-            stock={hero}
-            diagnostic={diagnostics[hero.ticker]}
-            onSelect={() => onSelect(hero.ticker)}
-          />
-        </div>
-      )}
-
       <div className="m3e-stagger grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
-        {gridStocks.map((s) => (
+        {sorted.map((s) => (
           <StockCard
             key={s.id}
             stock={s}
