@@ -85,13 +85,13 @@ export function ScoreWave({ score, caption }: Props) {
           </defs>
 
           <g clipPath={`url(#${cid})`}>
-            {/* track */}
+            {/* track — a neutral bed so the cobalt wave reads as the filled part */}
             <rect
               x="0"
               y="0"
               width={W}
               height={H}
-              className="fill-brand-50 dark:fill-slate-800/60"
+              className="fill-slate-100 dark:fill-slate-800/60"
             />
             <g className="animate-wave-rise">
               {/* back wave for depth */}
