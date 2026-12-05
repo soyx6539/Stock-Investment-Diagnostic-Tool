@@ -270,7 +270,7 @@ export function PriceChart({ ticker, dark }: Props) {
       : null;
   const hovering = pointer != null && focus != null;
 
-  /** Nice round min/max that still covers every wick and every MA point. */
+  /** Padded min/max that covers every wick and MA point, with round tick labels. */
   const { dMin, dMax, ticks } = useMemo(() => {
     const values: number[] = [];
     for (const row of rows) {
@@ -281,19 +281,25 @@ export function PriceChart({ ticker, dark }: Props) {
       }
     }
     if (values.length === 0) {
-      return { dMin: 0, dMax: 100, ticks: [0, 25, 50, 75, 100] };
+      return { dMin: 0, dMax: 100, ticks: [25, 50, 75] };
     }
     const lo = Math.min(...values);
     const hi = Math.max(...values);
     const span = hi - lo;
-    const pad = span > 0 ? span * 0.06 : Math.abs(hi) * 0.01 || 1;
-    const step = niceStep(span + pad * 2, 4);
-    const min = Math.floor((lo - pad) / step) * step;
-    let max = Math.ceil((hi + pad) / step) * step;
-    if (max <= min) max = min + step;
+    const pad = span > 0 ? span * 0.07 : Math.abs(hi) * 0.01 || 1;
+    const min = lo - pad;
+    const max = hi + pad;
+    // The axis is padded to the data (not snapped out to round numbers), so the
+    // candles use the full height; the labels are round values inside it.
+    let step = niceStep(max - min, 5);
+    if ((max - min) / step > 6) step *= 2;
+    if ((max - min) / step < 2) step /= 2;
     const out: number[] = [];
-    // Guard against float noise piling up an extra tick at the edge.
-    for (let v = min, guard = 0; v <= max + step * 1e-6 && guard < 12; v += step, guard++) {
+    for (
+      let v = Math.ceil(min / step) * step, guard = 0;
+      v <= max + step * 1e-6 && guard < 12;
+      v += step, guard++
+    ) {
       out.push(Number(v.toFixed(6)));
     }
     return { dMin: min, dMax: max, ticks: out };
