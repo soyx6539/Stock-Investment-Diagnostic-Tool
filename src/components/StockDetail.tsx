@@ -177,7 +177,8 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
             </div>
           )}
 
-          {/* 핵심 지표 */}
+          {/* 20일 평균 거래대금 / 유동성 — 응답에 값이 있을 때만 */}
+          {turnover != null && (
           <section>
             <h2 className="mb-2 px-1 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
               20일 평균 거래대금
@@ -195,19 +196,17 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
                         : "text-slate-900 dark:text-white"
                     }`}
                   >
-                    {turnover != null ? formatTurnover(turnover, stock.ticker) : "-"}
+                    {formatTurnover(turnover, stock.ticker)}
                   </div>
                 </div>
                 <span
                   className={`m3e-pill flex-shrink-0 ${
-                    turnover == null
-                      ? "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600/40 dark:bg-slate-500/15 dark:text-slate-300"
-                      : lowLiquidity
+                    lowLiquidity
                       ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
                       : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                   }`}
                 >
-                  {turnover == null ? "확인 중" : lowLiquidity ? "저유동성" : "유동성 충분"}
+                  {lowLiquidity ? "저유동성" : "유동성 충분"}
                 </span>
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
@@ -226,6 +225,7 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
               )}
             </div>
           </section>
+          )}
 
           {/* 핵심 지표 */}
           <section>
