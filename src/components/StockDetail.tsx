@@ -7,6 +7,7 @@ import {
   type StockRow,
 } from "@/lib/supabase";
 import { formatPrice, formatTurnover, isLowLiquidity, koreanMarketName, turnoverThresholdLabel } from "@/lib/format";
+import { useTurnover } from "@/lib/liquidity";
 import { ScoreWave } from "@/components/ScoreWave";
 import { CategoryCards } from "@/components/CategoryCards";
 import { HistoryChart } from "@/components/HistoryChart";
@@ -35,10 +36,8 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
   const ma200Ticker =
     stock.is_leverage && stock.base_index ? stock.base_index : stock.ticker;
   const krMarket = koreanMarketName(stock.ticker);
-  const turnover = diagnostic?.metrics.avgTurnover20d ?? null;
-  const lowLiquidity = diagnostic
-    ? isLowLiquidity(turnover, stock.ticker, diagnostic.metrics.lowLiquidity)
-    : false;
+  const turnover = useTurnover(stock.ticker, diagnostic?.metrics.avgTurnover20d ?? null);
+  const lowLiquidity = isLowLiquidity(turnover, stock.ticker, diagnostic?.metrics.lowLiquidity);
   const turnoverThreshold = turnoverThresholdLabel(stock.ticker);
 
   // Lock the page behind the sheet and let Escape close it.

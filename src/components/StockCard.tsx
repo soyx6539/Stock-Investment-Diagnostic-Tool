@@ -1,5 +1,6 @@
 import { Loader2, X } from "lucide-react";
 import { getBand, type DiagnosticResult, type StockRow } from "@/lib/supabase";
+import { useTurnover } from "@/lib/liquidity";
 import {
   formatPrice,
   formatTurnover,
@@ -79,8 +80,8 @@ export function StockCard({ stock, diagnostic, selected, onSelect, onDelete }: P
   const price = d?.metrics.price ?? null;
   const change = d?.metrics.dailyChangePct ?? null;
   const krMarket = koreanMarketName(stock.ticker);
-  const turnover = d?.metrics.avgTurnover20d ?? null;
-  const lowLiquidity = d ? isLowLiquidity(turnover, stock.ticker, d.metrics.lowLiquidity) : false;
+  const turnover = useTurnover(stock.ticker, d?.metrics.avgTurnover20d ?? null);
+  const lowLiquidity = isLowLiquidity(turnover, stock.ticker, d?.metrics.lowLiquidity);
   const liquidityHint = `20일 평균 거래대금 ${formatTurnover(turnover, stock.ticker)} · 기준 ${turnoverThresholdLabel(
     stock.ticker
   )} 미만`;

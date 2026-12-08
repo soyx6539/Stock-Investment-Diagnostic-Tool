@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, RotateCw } from "lucide-react";
-import { EDGE_FUNCTION_URL } from "@/lib/supabase";
+import { clearCandles, loadCandles, type Candle } from "@/lib/candles";
 import { formatPrice, formatPriceAxis, isKoreanTicker } from "@/lib/format";
 
 /**
@@ -18,14 +18,6 @@ import { formatPrice, formatPriceAxis, isKoreanTicker } from "@/lib/format";
  * instead of starting a month in.
  */
 
-interface Candle {
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-}
-
 interface ChartDatum extends Candle {
   ma5: number | null;
   ma20: number | null;
@@ -42,68 +34,6 @@ const CHART_H = 244;
 const PAD_TOP = 8;
 const X_AXIS_H = 20;
 const PLOT_H = CHART_H - PAD_TOP - X_AXIS_H;
-
-/** One ticker's bars stay warm for this long, so reopening a sheet is instant. */
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const candleCache = new Map<string, { at: number; candles: Candle[] }>();
-
-function num(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/**
- * Accepts the OHLC payload; if an older Edge Function deployment still answers
- * with closes only, the bar is rebuilt from the previous close so the chart
- * keeps working (and simply looks like the close-based chart until the deploy
- * lands).
- */
-function toCandles(raw: unknown, prevClose: number | null): Candle[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Candle[] = [];
-  let last: number | null = prevClose;
-  for (const item of raw) {
-    const row = item as Record<string, unknown>;
-    if (typeof row.date !== "string") continue;
-    const close = num(row.close);
-    if (close == null) continue;
-    const open = num(row.open) ?? last ?? close;
-    const high = num(row.high) ?? Math.max(open, close);
-    const low = num(row.low) ?? Math.min(open, close);
-    out.push({
-      date: row.date,
-      open,
-      high: Math.max(high, open, close),
-      low: Math.min(low, open, close),
-      close,
-    });
-    last = close;
-  }
-  return out;
-}
-
-async function loadCandles(ticker: string): Promise<Candle[]> {
-  const hit = candleCache.get(ticker);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.candles;
-
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  const params = new URLSearchParams({ ticker, mode: "chart" });
-  const res = await fetch(`${EDGE_FUNCTION_URL}?${params.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${anonKey}`,
-      apikey: anonKey,
-      "Content-Type": "application/json",
-    },
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? `차트 조회 실패 (${res.status})`);
-  }
-  const body = await res.json();
-  const candles = toCandles(body?.candles, null);
-  if (candles.length === 0) throw new Error("차트 데이터가 비어 있습니다.");
-  candleCache.set(ticker, { at: Date.now(), candles });
-  return candles;
-}
 
 /** Simple moving average over the full series; `null` until enough closes exist. */
 function movingAverage(values: number[], period: number): (number | null)[] {
@@ -236,7 +166,7 @@ export function PriceChart({ ticker, dark }: Props) {
   }, [loading, error]);
 
   const retry = useCallback(() => {
-    candleCache.delete(ticker);
+    clearCandles(ticker);
     setReloadKey((k) => k + 1);
   }, [ticker]);
 
