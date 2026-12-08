@@ -73,6 +73,58 @@ export function priceLabel(ticker: string | null | undefined): string {
   return isKoreanTicker(ticker) ? "종가(원)" : "종가";
 }
 
+/**
+ * 유동성 하한 — 최근 20거래일 평균 일 거래대금.
+ * 한국(.KS/.KQ) 5억 원, 미국 $5M 미만이면 저유동성. Edge Function·평일 스캔과 같은 값.
+ */
+export const MIN_AVG_TURNOVER_20D = { KR: 500_000_000, US: 5_000_000 } as const;
+
+export function minTurnoverOf(ticker: string | null | undefined): number {
+  return isKoreanTicker(ticker) ? MIN_AVG_TURNOVER_20D.KR : MIN_AVG_TURNOVER_20D.US;
+}
+
+/**
+ * 20일 평균 일 거래대금을 한눈에 읽히는 크기로: `1,234억원` / `3,200만원` / `$123.4M`.
+ * 거래대금은 가격과 달리 자릿수가 커서 억/만, B/M 단위로 줄여 쓴다.
+ */
+export function formatTurnover(
+  value: number | null | undefined,
+  ticker: string | null | undefined
+): string {
+  if (value == null || !Number.isFinite(value)) return "-";
+  if (isKoreanTicker(ticker)) {
+    if (value >= 100_000_000) {
+      const eok = value / 100_000_000;
+      return `${eok >= 100 ? Math.round(eok).toLocaleString("ko-KR") : eok.toFixed(1)}억원`;
+    }
+    if (value >= 10_000) return `${Math.round(value / 10_000).toLocaleString("ko-KR")}만원`;
+    return `${Math.round(value).toLocaleString("ko-KR")}원`;
+  }
+  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `$${Math.round(value / 1_000).toLocaleString("en-US")}K`;
+  return `$${Math.round(value).toLocaleString("en-US")}`;
+}
+
+/** 저유동성 기준을 사람이 읽는 문장으로: `5억 원` / `$5M`. */
+export function turnoverThresholdLabel(ticker: string | null | undefined): string {
+  return isKoreanTicker(ticker) ? "5억 원" : "$5M";
+}
+
+/**
+ * 저유동성 여부. Edge Function이 lowLiquidity를 주면 그 값을 쓰고,
+ * 아직 없는 응답이면 avgTurnover20d로 같은 기준을 직접 적용한다.
+ */
+export function isLowLiquidity(
+  turn: number | null | undefined,
+  ticker: string | null | undefined,
+  flag?: boolean | null
+): boolean {
+  if (typeof flag === "boolean") return flag;
+  if (turn == null || !Number.isFinite(turn)) return false;
+  return turn < minTurnoverOf(ticker);
+}
+
 /** `005930` → `005930.KS` (or `.KQ`), `005930.ks` → `005930.KS`. */
 export function normalizeKoreanTicker(raw: string, suffix: ".KS" | ".KQ"): string {
   const t = raw.trim().toUpperCase().replace(/\s+/g, "");

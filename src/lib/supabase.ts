@@ -58,6 +58,10 @@ export interface DiagnosticResult {
     ma200: number | null;
     bbLower: number | null;
     bbUpper: number | null;
+    /** 최근 20거래일 평균 일 거래대금 (한국: 원, 미국: 달러). 배포 전 응답에는 없을 수 있다. */
+    avgTurnover20d?: number | null;
+    /** true면 20일 평균 거래대금이 시장 하한(한국 5억 원 / 미국 $5M) 미만. */
+    lowLiquidity?: boolean | null;
   };
   date: string;
 }

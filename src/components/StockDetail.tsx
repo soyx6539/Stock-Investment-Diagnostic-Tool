@@ -6,7 +6,7 @@ import {
   type ScoreHistoryRow,
   type StockRow,
 } from "@/lib/supabase";
-import { formatPrice, koreanMarketName } from "@/lib/format";
+import { formatPrice, formatTurnover, isLowLiquidity, koreanMarketName, turnoverThresholdLabel } from "@/lib/format";
 import { ScoreWave } from "@/components/ScoreWave";
 import { CategoryCards } from "@/components/CategoryCards";
 import { HistoryChart } from "@/components/HistoryChart";
@@ -35,6 +35,11 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
   const ma200Ticker =
     stock.is_leverage && stock.base_index ? stock.base_index : stock.ticker;
   const krMarket = koreanMarketName(stock.ticker);
+  const turnover = diagnostic?.metrics.avgTurnover20d ?? null;
+  const lowLiquidity = diagnostic
+    ? isLowLiquidity(turnover, stock.ticker, diagnostic.metrics.lowLiquidity)
+    : false;
+  const turnoverThreshold = turnoverThresholdLabel(stock.ticker);
 
   // Lock the page behind the sheet and let Escape close it.
   useEffect(() => {
@@ -82,6 +87,11 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
                 {stock.is_leverage && stock.base_index && (
                   <span className="rounded-full border border-brand-100 bg-brand-50 px-1.5 py-px text-[10px] font-semibold leading-tight text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/15 dark:text-brand-200">
                     기초 {stock.base_index}
+                  </span>
+                )}
+                {lowLiquidity && (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[10px] font-semibold leading-tight text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                    저유동성
                   </span>
                 )}
               </div>
@@ -166,6 +176,56 @@ export function StockDetail({ stock, diagnostic, loading, history, dark, onClose
               </span>
             </div>
           )}
+
+          {/* 핵심 지표 */}
+          <section>
+            <h2 className="mb-2 px-1 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+              20일 평균 거래대금
+            </h2>
+            <div className="rounded-squircle border border-slate-200/70 bg-white px-4 py-3 shadow-card dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
+              <div className="flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    최근 20거래일 하루 평균
+                  </div>
+                  <div
+                    className={`mt-0.5 text-[20px] font-extrabold leading-none tabular-nums ${
+                      lowLiquidity
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-slate-900 dark:text-white"
+                    }`}
+                  >
+                    {turnover != null ? formatTurnover(turnover, stock.ticker) : "-"}
+                  </div>
+                </div>
+                <span
+                  className={`m3e-pill flex-shrink-0 ${
+                    turnover == null
+                      ? "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-600/40 dark:bg-slate-500/15 dark:text-slate-300"
+                      : lowLiquidity
+                      ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                  }`}
+                >
+                  {turnover == null ? "확인 중" : lowLiquidity ? "저유동성" : "유동성 충분"}
+                </span>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+                기준: {turnoverThreshold} 미만이면 저유동성 (최근 20거래일 종가 × 거래량 평균).
+                점수에는 반영하지 않고 참고용으로만 표시합니다.
+              </p>
+              {lowLiquidity && (
+                <p className="mt-2 flex items-start gap-1.5 rounded-2xl bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+                  <span>
+                    호가가 얇아 원하는 수량만큼 바로 사고팔기 어려울 수 있습니다. 시장가 대신
+                    분할 지정가 주문을 쓰고, 체결 가격이 현재가에서 크게 벗어나지 않는지
+                    확인하세요.
+                  </span>
+                </p>
+              )}
+            </div>
+          </section>
 
           {/* 핵심 지표 */}
           <section>

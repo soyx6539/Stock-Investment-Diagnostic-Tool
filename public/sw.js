@@ -12,7 +12,7 @@
  * the site root and under a sub-path (/Stock-Investment-Diagnostic-Tool/).
  */
 
-const CACHE_NAME = "sidiag-v6";
+const CACHE_NAME = "sidiag-v7";
 const SCOPE = new URL(self.registration.scope);
 const scopeUrl = (path) => new URL(path, SCOPE).toString();
 

@@ -131,8 +131,35 @@ interface ScoreResult {
     ma200: number | null;
     bbLower: number | null;
     bbUpper: number | null;
+    /** 최근 20거래일 평균 일 거래대금 (종가 x 거래량). KR: 원, US: 달러. */
+    avgTurnover20d: number | null;
+    /** true when the 20-day average turnover is under the market's floor. */
+    lowLiquidity: boolean | null;
   };
   date: string;
+}
+
+// 유동성 하한 — 최근 20거래일 평균 일 거래대금.
+// 한국(.KS/.KQ) 5억 원, 미국 $5M 미만이면 저유동성으로 본다.
+const MIN_KR_AVG_TURNOVER_20D = 500_000_000;
+const MIN_US_AVG_TURNOVER_20D = 5_000_000;
+
+function isKoreanTicker(ticker: string): boolean {
+  const t = ticker.trim().toUpperCase();
+  return t.endsWith(".KS") || t.endsWith(".KQ");
+}
+
+/**
+ * 최근 20거래일 평균 일 거래대금 = mean(close * volume).
+ * 21개 이상이면 오늘 봉을 뺀 직전 20봉(slice(-21, -1))을 쓴다 — 평일 스캔
+ * (`run_diagnostic.py`의 avg_turnover_20d)과 같은 기준.
+ */
+function avgTurnover20d(candles: Candle[], days = 20): number | null {
+  const recent = candles.length >= days + 1 ? candles.slice(-(days + 1), -1) : candles;
+  const valid = recent.filter((c) => Number.isFinite(c.close) && Number.isFinite(c.volume));
+  if (valid.length === 0) return null;
+  const sum = valid.reduce((a, c) => a + c.close * c.volume, 0);
+  return sum / valid.length;
 }
 
 function computeScore(
@@ -265,6 +292,9 @@ function computeScore(
   const belowMa200 = ma200 != null && lastIdxClose <= ma200;
   const total = belowMa200 ? Math.min(rawTotal, 49) : rawTotal;
 
+  // Liquidity (not scored — displayed only): 20-day average daily turnover.
+  const avgTurnover = avgTurnover20d(stockCandles, 20);
+
   return {
     total,
     capped: total < rawTotal,
@@ -281,6 +311,9 @@ function computeScore(
       ma200,
       bbLower: bb.lower,
       bbUpper: bb.upper,
+      avgTurnover20d: avgTurnover,
+      // Filled in by the handler, which knows the ticker (market) being scored.
+      lowLiquidity: null,
     },
     date: today,
   };
@@ -357,6 +390,15 @@ Deno.serve(async (req) => {
     ]);
 
     const result = computeScore(indexCandles, stockCandles, vixCandles);
+
+    // 유동성 판정 — 시장(한국/미국)마다 하한이 다르다.
+    const minTurnover = isKoreanTicker(ticker)
+      ? MIN_KR_AVG_TURNOVER_20D
+      : MIN_US_AVG_TURNOVER_20D;
+    result.metrics.lowLiquidity =
+      result.metrics.avgTurnover20d != null
+        ? result.metrics.avgTurnover20d < minTurnover
+        : null;
 
     // Optionally persist to score_history + ensure stock row exists
     if (persist) {

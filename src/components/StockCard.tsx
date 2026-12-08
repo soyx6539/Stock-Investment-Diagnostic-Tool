@@ -1,6 +1,13 @@
 import { Loader2, X } from "lucide-react";
 import { getBand, type DiagnosticResult, type StockRow } from "@/lib/supabase";
-import { formatPrice, koreanMarketName, marketOf } from "@/lib/format";
+import {
+  formatPrice,
+  formatTurnover,
+  isLowLiquidity,
+  koreanMarketName,
+  marketOf,
+  turnoverThresholdLabel,
+} from "@/lib/format";
 
 interface Props {
   stock: StockRow;
@@ -72,13 +79,20 @@ export function StockCard({ stock, diagnostic, selected, onSelect, onDelete }: P
   const price = d?.metrics.price ?? null;
   const change = d?.metrics.dailyChangePct ?? null;
   const krMarket = koreanMarketName(stock.ticker);
+  const turnover = d?.metrics.avgTurnover20d ?? null;
+  const lowLiquidity = d ? isLowLiquidity(turnover, stock.ticker, d.metrics.lowLiquidity) : false;
+  const liquidityHint = `20일 평균 거래대금 ${formatTurnover(turnover, stock.ticker)} · 기준 ${turnoverThresholdLabel(
+    stock.ticker
+  )} 미만`;
 
   return (
     <div
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={`${stock.ticker} ${stock.name}${score != null ? `, ${score}점 ${band?.label}` : ""}`}
+      aria-label={`${stock.ticker} ${stock.name}${score != null ? `, ${score}점 ${band?.label}` : ""}${
+        lowLiquidity ? ", 저유동성" : ""
+      }`}
       onClick={onSelect}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -160,10 +174,19 @@ export function StockCard({ stock, diagnostic, selected, onSelect, onDelete }: P
       </div>
 
       <div className="mt-2.5 flex items-center justify-between gap-1">
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           {krMarket && (
             <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-px text-[10px] font-medium leading-tight text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
               {krMarket}
+            </span>
+          )}
+          {lowLiquidity && (
+            <span
+              title={liquidityHint}
+              aria-label={liquidityHint}
+              className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[10px] font-semibold leading-tight text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
+            >
+              저유동성
             </span>
           )}
           {stock.is_leverage && stock.base_index && (
